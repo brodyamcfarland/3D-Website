@@ -36,3 +36,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# texture sources (4K PBR set, raw screenshots, hero) — generated outputs live in public/textures
+/assets-src
+
+# next.js generated agent docs
+AGENTS.md
