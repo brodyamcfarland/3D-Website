@@ -71,13 +71,13 @@ const PowerBar = () => {
 
 const QUEST_ICONS: Record<QuestId, IconType> = { drink: TbBottle, pet: TbPaw, fan: TbWind, basket: TbBallBasketball, sleep: TbMoon, desk: TbArrowUp };
 
-const QuestLog = () => {
+const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   const quests = useQuests();
   const done = quests.filter((q) => q.done).length;
-  const [open, toggle] = useToggle("quests", true);
+  const [open, toggle] = useToggle("quests", !compact);
   return (
-    <div className={`pointer-events-auto w-56 text-xs md:w-64 md:text-sm ${card}`}>
-      <button onClick={toggle} className="flex w-full items-center justify-between px-3 py-2 hover:bg-white/5">
+    <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-56 md:w-64"} ${card}`}>
+      <button onClick={toggle} className="flex w-full items-center justify-between gap-3 px-3 py-2 hover:bg-white/5">
         <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
           <TbTarget size={15} /> Quests
         </span>
@@ -302,14 +302,15 @@ const Hud = ({ loading }: Props) => {
             <img src="/textures/ui/hero.png" alt="" className="h-10 w-10 rounded-full border border-[#4ec2e2]/60 object-cover" />
             <div>
               <p className="text-sm font-semibold leading-tight tracking-wide md:text-base">{profile.name}</p>
-              <p className="text-[10px] uppercase tracking-widest text-[#4ec2e2]">{profile.title}</p>
+              <p className={`text-[10px] uppercase tracking-widest text-[#4ec2e2] ${isTouch ? "hidden" : ""}`}>{profile.title}</p>
             </div>
           </div>
-          <QuestLog />
+          <QuestLog compact={isTouch} />
         </div>
         <nav className={`pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 p-1 text-xs md:text-sm sm:gap-1 ${card}`}>
           {navLinks.map((l) => {
             const activeLink = !l.external && router.pathname === l.href;
+            if (isTouch && activeLink) return null;
             const cls = `flex items-center gap-1.5 rounded-xl px-2 py-1.5 transition sm:px-2.5 ${activeLink ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "text-gray-200 hover:bg-white/10"}`;
             return l.external ? (
               <a key={l.href} href={l.href} className={cls}>
@@ -336,7 +337,7 @@ const Hud = ({ loading }: Props) => {
           >
             <TbMaximize size={16} />
           </button>
-          <span className="flex items-center px-1.5 text-gray-300 sm:px-2" title={night ? "Night" : "Day"}>
+          <span className={`flex items-center px-1.5 text-gray-300 sm:px-2 ${isTouch ? "hidden" : ""}`} title={night ? "Night" : "Day"}>
             {night ? <TbMoon size={16} /> : <TbSun size={16} />}
           </span>
           <MusicToggle />
