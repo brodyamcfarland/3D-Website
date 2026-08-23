@@ -1,4 +1,5 @@
 import { Html } from "@react-three/drei";
+import { TbHandFinger } from "react-icons/tb";
 import { usePrompt } from "../lib/interact";
 import { useQuality } from "../lib/quality";
 
@@ -12,7 +13,11 @@ const PromptLabel = () => {
       <div className="rounded-xl border border-[#4ec2e2]/50 bg-black/75 px-3 py-1.5 text-sm tracking-wide text-white backdrop-blur-md md:text-base">
         {isTouch ? (
           <>
-            Tap <span className="text-[#4ec2e2]">✋</span> to {prompt.text}
+            Tap{" "}
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-white/10 align-middle text-[#4ec2e2]">
+              <TbHandFinger size={14} />
+            </span>{" "}
+            to {prompt.text}
           </>
         ) : (
           <>
