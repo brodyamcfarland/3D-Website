@@ -17,6 +17,8 @@ import {
   TbDeviceLaptop,
   TbCheck,
   TbExternalLink,
+  TbEye,
+  TbEyeOff,
   TbHandClick,
   TbHandFinger,
   TbHome,
@@ -72,31 +74,37 @@ const QUEST_ICONS: Record<QuestId, IconType> = { drink: TbBottle, pet: TbPaw, fa
 const QuestLog = () => {
   const quests = useQuests();
   const done = quests.filter((q) => q.done).length;
+  const [open, toggle] = useToggle("quests", true);
   return (
-    <div className={`pointer-events-auto w-56 p-3 text-xs md:w-64 md:text-sm ${card}`}>
-      <div className="mb-2 flex items-center justify-between">
+    <div className={`pointer-events-auto w-56 text-xs md:w-64 md:text-sm ${card}`}>
+      <button onClick={toggle} className="flex w-full items-center justify-between px-3 py-2 hover:bg-white/5">
         <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
           <TbTarget size={15} /> Quests
         </span>
-        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-gray-300">
-          {done}/{quests.length}
+        <span className="flex items-center gap-2">
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-gray-300">
+            {done}/{quests.length}
+          </span>
+          {open ? <TbChevronUp size={15} /> : <TbChevronDown size={15} />}
         </span>
-      </div>
-      <ul className="space-y-1.5">
-        {quests.map((q) => {
-          const Icon = QUEST_ICONS[q.id];
-          return (
-            <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : "text-gray-100"}`}>
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "bg-white/10 text-gray-200"}`}
-              >
-                {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
-              </span>
-              <span className={q.done ? "line-through" : ""}>{q.title}</span>
-            </li>
-          );
-        })}
-      </ul>
+      </button>
+      {open && (
+        <ul className="space-y-1.5 border-t border-white/10 px-3 py-2">
+          {quests.map((q) => {
+            const Icon = QUEST_ICONS[q.id];
+            return (
+              <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : "text-gray-100"}`}>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "bg-white/10 text-gray-200"}`}
+                >
+                  {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
+                </span>
+                <span className={q.done ? "line-through" : ""}>{q.title}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 };
@@ -116,36 +124,46 @@ const Hint = ({ icon: Icon, keys, label }: { icon: IconType; keys: ReactNode[]; 
 );
 
 /** Controls cheat-sheet pinned bottom-left as a vertical list; collapsible (remembered per browser). */
-// open/closed state lives outside React so it can be read from localStorage without a setState-in-effect
-let controlsOpen: boolean | null = null;
-const controlsListeners = new Set<() => void>();
-const readControlsOpen = () => {
-  if (controlsOpen === null) {
+// Small persisted toggles (controls / quests / whole UI) kept outside React so localStorage can seed them
+// without a setState-in-effect; read through useSyncExternalStore.
+const toggles = new Map<string, boolean>();
+const toggleListeners = new Set<() => void>();
+const readToggle = (key: string, fallback: boolean) => {
+  if (!toggles.has(key)) {
+    let v = fallback;
     try {
-      controlsOpen = localStorage.getItem("controls") !== "hidden";
-    } catch {
-      controlsOpen = true;
-    }
+      const stored = localStorage.getItem("ui:" + key);
+      if (stored === "0") v = false;
+      if (stored === "1") v = true;
+    } catch {}
+    toggles.set(key, v);
   }
-  return controlsOpen;
+  return toggles.get(key)!;
 };
-const setControlsOpen = (v: boolean) => {
-  controlsOpen = v;
+const setToggle = (key: string, v: boolean) => {
+  toggles.set(key, v);
   try {
-    localStorage.setItem("controls", v ? "shown" : "hidden");
+    localStorage.setItem("ui:" + key, v ? "1" : "0");
   } catch {}
-  controlsListeners.forEach((l) => l());
+  toggleListeners.forEach((l) => l());
 };
-const subscribeControls = (l: () => void) => {
-  controlsListeners.add(l);
+const subscribeToggles = (l: () => void) => {
+  toggleListeners.add(l);
   return () => {
-    controlsListeners.delete(l);
+    toggleListeners.delete(l);
   };
+};
+const useToggle = (key: string, fallback: boolean): [boolean, () => void] => {
+  const v = useSyncExternalStore(
+    subscribeToggles,
+    () => readToggle(key, fallback),
+    () => fallback,
+  );
+  return [v, () => setToggle(key, !readToggle(key, fallback))];
 };
 
 const Controls = () => {
-  const open = useSyncExternalStore(subscribeControls, readControlsOpen, () => true);
-  const toggle = () => setControlsOpen(!open);
+  const [open, toggle] = useToggle("controls", true);
   return (
     <div className={`pointer-events-auto absolute bottom-4 left-4 z-10 text-[11px] md:text-xs ${card}`}>
       <button onClick={toggle} className="flex w-full items-center justify-between gap-4 px-3 py-2 text-gray-200 hover:bg-white/5">
@@ -164,6 +182,7 @@ const Controls = () => {
           <Hint icon={TbRun} keys={["shift"]} label="sprint" />
           <Hint icon={TbArrowDown} keys={["C"]} label="crouch" />
           <Hint icon={TbMaximize} keys={["F"]} label="fullscreen (locks Ctrl/Alt combos)" />
+          <Hint icon={TbEyeOff} keys={["H"]} label="hide UI" />
           <Hint icon={TbArrowUp} keys={["space"]} label="jump" />
         </ul>
       )}
@@ -252,11 +271,19 @@ const Hud = ({ loading }: Props) => {
   const router = useRouter();
   const { asleep, night } = useDayNight();
   const viewing = useViewing();
+  const [uiOn, toggleUi] = useToggle("hud", true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "KeyH" && !e.repeat) toggleUi();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleUi]);
 
   return (
     <>
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
-        <div className="flex flex-col gap-2">
+        <div className={`flex flex-col gap-2 ${uiOn ? "" : "hidden"}`}>
           <div className={`pointer-events-auto flex items-center gap-3 px-3 py-2 ${card}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/textures/ui/hero.png" alt="" className="h-10 w-10 rounded-full border border-[#4ec2e2]/60 object-cover" />
@@ -282,6 +309,13 @@ const Hud = ({ loading }: Props) => {
             );
           })}
           <span className="mx-1 h-5 w-px bg-white/10" />
+          <button
+            onClick={toggleUi}
+            className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
+            title={uiOn ? "Hide UI (H)" : "Show UI (H)"}
+          >
+            {uiOn ? <TbEye size={16} /> : <TbEyeOff size={16} />}
+          </button>
           <button
             onClick={toggleFullscreen}
             className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
@@ -309,7 +343,7 @@ const Hud = ({ loading }: Props) => {
 
       <PowerBar />
 
-      {isTouch ? <TouchControls /> : <Controls />}
+      {isTouch ? <TouchControls /> : uiOn && <Controls />}
 
       {(loading || active) && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/70 backdrop-blur-sm">

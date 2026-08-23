@@ -10,7 +10,7 @@ export default function App({ Component, pageProps }: AppProps) {
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#000000" />
-        <meta name="description" content="Brody McFarland — interactive 3D portfolio. Shoot the ball at objects to explore." />
+        <meta name="description" content="Brody McFarland — walk around a 3D bedroom, complete quests, shoot hoops and browse projects." />
       </Head>
       <Component {...pageProps} />
     </QualityContext.Provider>

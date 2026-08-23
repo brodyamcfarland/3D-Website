@@ -8,11 +8,8 @@ export interface Quality {
   dpr: [number, number];
   /** texture size suffix for the ball PBR set */
   tex: "1k" | "2k";
-  stars: number;
-  points: number; // grid size for the wave points (n x n)
   sphereSegments: number;
   reflections: boolean;
-  postprocessing: boolean;
   shadows: boolean;
 }
 
@@ -21,11 +18,8 @@ const LOW: Quality = {
   isTouch: true,
   dpr: [1, 1.5],
   tex: "1k",
-  stars: 300,
-  points: 40,
   sphereSegments: 24,
   reflections: false,
-  postprocessing: false,
   shadows: false,
 };
 const HIGH: Quality = {
@@ -33,11 +27,8 @@ const HIGH: Quality = {
   isTouch: false,
   dpr: [1, 2],
   tex: "2k",
-  stars: 1000,
-  points: 100,
   sphereSegments: 48,
   reflections: true,
-  postprocessing: true,
   shadows: false,
 };
 
