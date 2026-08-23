@@ -235,30 +235,43 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
   const featured = projects.filter((p) => p.featured);
   const older = projects.filter((p) => !p.featured);
   return (
-    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
-      <div className={`max-h-[85vh] w-full max-w-4xl overflow-y-auto p-5 ${card}`}>
-        <div className="mb-4 flex items-center justify-between">
+    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] md:p-4" onClick={onClose}>
+      {/* corner close that never scrolls away */}
+      <button
+        onClick={onClose}
+        aria-label="Close"
+        className="absolute right-3 top-3 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/80 text-gray-100 md:hidden"
+      >
+        <TbX size={22} />
+      </button>
+      <div className={`max-h-[80dvh] w-full max-w-4xl overflow-y-auto ${card}`} onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 mb-3 flex items-center justify-between border-b border-white/10 bg-black/80 px-4 py-3 backdrop-blur-md md:px-5">
           <h2 className="flex items-center gap-2 text-lg font-semibold tracking-wide">
             <TbDeviceLaptop className="text-[#4ec2e2]" /> Projects
           </h2>
-          <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm text-gray-200 hover:bg-white/10">
-            <TbX size={16} /> Close <Key>E</Key>
+          <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10">
+            <TbX size={18} /> Close{" "}
+            <span className="hidden md:inline">
+              <Key>E</Key>
+            </span>
           </button>
         </div>
-        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#4ec2e2]">
-          <TbStar size={14} /> Featured
-        </h3>
-        <ul className="mb-5 grid gap-3 lg:grid-cols-2">
-          {featured.map((p) => (
-            <ProjectCard key={p.id} p={p} big />
-          ))}
-        </ul>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">Earlier projects</h3>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {older.map((p) => (
-            <ProjectCard key={p.id} p={p} />
-          ))}
-        </ul>
+        <div className="px-4 pb-4 md:px-5 md:pb-5">
+          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#4ec2e2]">
+            <TbStar size={14} /> Featured
+          </h3>
+          <ul className="mb-5 grid gap-3 lg:grid-cols-2">
+            {featured.map((p) => (
+              <ProjectCard key={p.id} p={p} big />
+            ))}
+          </ul>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">Earlier projects</h3>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {older.map((p) => (
+              <ProjectCard key={p.id} p={p} />
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   );
