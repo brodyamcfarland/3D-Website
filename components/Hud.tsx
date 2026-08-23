@@ -76,8 +76,8 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   const done = quests.filter((q) => q.done).length;
   const [open, toggle] = useToggle("quests", !compact);
   return (
-    <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-56 md:w-64"} ${card}`}>
-      <button onClick={toggle} className="flex w-full items-center justify-between gap-3 px-3 py-2 hover:bg-white/5">
+    <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-44 md:w-56"} ${card}`}>
+      <button onClick={toggle} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-white/5">
         <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
           <TbTarget size={15} /> Quests
         </span>
@@ -89,7 +89,7 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
         </span>
       </button>
       {open && (
-        <ul className="space-y-1.5 border-t border-white/10 px-3 py-2">
+        <ul className="space-y-1 border-t border-white/10 px-2.5 py-1.5">
           {quests.map((q) => {
             const Icon = QUEST_ICONS[q.id];
             return (
@@ -297,7 +297,7 @@ const Hud = ({ loading }: Props) => {
     <>
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
         <div className={`flex flex-col gap-2 ${uiOn ? "" : "hidden"}`}>
-          <div className={`pointer-events-auto flex items-center gap-3 px-3 py-2 ${card}`}>
+          <div className={`pointer-events-auto flex items-center gap-3 px-3 py-2 ${isTouch ? "hidden" : ""} ${card}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/textures/ui/hero.png" alt="" className="h-10 w-10 rounded-full border border-[#4ec2e2]/60 object-cover" />
             <div>
