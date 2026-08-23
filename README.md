@@ -1,34 +1,41 @@
-This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# 3D Portfolio
 
-## Getting Started
+Interactive 3D version of [brodymcfarland's portfolio](https://website-v3-orcin.vercel.app/). Shoot the ball at objects to navigate.
 
-First, run the development server:
+Next.js 16 · React 19 · React Three Fiber 9 · drei 10 · cannon physics · Tailwind 4
+
+## Run
 
 ```bash
-npm run dev
-# or
-yarn dev
+npm install
+npm run dev      # http://localhost:3000
+npm run build    # production build
+npm run assets   # regenerate textures (see below)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Layout
 
-You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
+- `lib/portfolio.ts` — **all content** (projects, skills, contact links, nav). Edit this to keep the 3D site in sync with the 2-D site. Every cannon body name the ball can hit maps to a URL in `targets`.
+- `lib/quality.ts` — device tier detection (touch / small screen / low CPU or memory → `low`). Controls DPR, texture size, star count, point-grid density, sphere segments, reflections and post-processing.
+- `components/Scene.tsx` — shared canvas: lights, physics world, room, ball, orbit controls, effects.
+- `components/Page.tsx` + `Hud.tsx` — page shell with name/nav/help overlay and loading bar.
+- `pages/*` — each page only lists the props it places in the room.
 
-[API routes](https://nextjs.org/docs/api-routes/introduction) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.ts`.
+## Assets
 
-The `pages/api` directory is mapped to `/api/*`. Files in this directory are treated as [API routes](https://nextjs.org/docs/api-routes/introduction) instead of React pages.
+Source images live in `assets-src/` (4K PBR set, screenshots, LinkedIn logo) and are **not served**. `npm run assets` (`scripts/generate-assets.mjs`) writes optimised files into `public/textures/`:
 
-## Learn More
+- `ball/*_1k.jpg` (phones) and `*_2k.jpg` (desktop) instead of four 4K JPGs (~36 MB → ~0.8 MB)
+- `skills/*.png` and `contact/*.png` logo spheres generated from `simple-icons`
+- `projects/*.jpg` 512×768 cards — resized screenshots, or generated title cards for projects without one
 
-To learn more about Next.js, take a look at the following resources:
+To add a project screenshot, drop it in `assets-src/project_screenshots/`, add it to the `screenshots` map in the script, and add the project in `lib/portfolio.ts`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Mobile
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
+Low tier: 1K textures, no reflections / post-processing, 24-segment spheres, 300 stars, 40×40 point grid, DPR capped at 1.5, physics solver at 5 iterations. Portrait widens the camera FOV. Touch help text replaces mouse help.
 
-## Deploy on Vercel
+## Credits
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+- "cat loaf" 3D model by Hiroyuki Kajiwara (hk), via [poly.pizza](https://poly.pizza/m/5qGO_C5GvAB) — CC-BY 3.0.
+- Tech logos from [simple-icons](https://simpleicons.org/).

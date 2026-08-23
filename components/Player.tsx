@@ -1,0 +1,738 @@
+import { useSphere } from "@react-three/cannon";
+import { Gltf, useTexture } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useRouter } from "next/router";
+import { Dispatch, SetStateAction, useCallback, useEffect, useRef } from "react";
+import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from "three";
+import { cursor } from "../lib/desk";
+import { beginCharge, chargeLevel, input, playerPos, releaseThrow } from "../lib/input";
+import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
+import { getViewing, player, setViewing, viewTarget } from "../lib/player";
+import { completeQuest } from "../lib/quests";
+import { go } from "../lib/navigate";
+import { EMAIL_HREF, targets } from "../lib/portfolio";
+import { toggleFullscreen } from "../lib/fullscreen";
+import { useQuality } from "../lib/quality";
+import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
+import { DESK_MOUSE } from "./Desk";
+import { PHONE_SCALE } from "./Phone";
+import { DOOR_X, HALF } from "./Room";
+
+interface Props {
+  setLoading: Dispatch<SetStateAction<boolean>>;
+}
+
+// Collision groups: player and ball must not collide with each other.
+const GROUP_WORLD = 1;
+const GROUP_PLAYER = 2;
+const GROUP_BALL = 4;
+
+const PLAYER_R = 10; // physics sphere radius
+const EYE = 29; // eye height above the floor
+const WALK = 80;
+const JUMP = 45;
+const CROUCH_DROP = 11; // how far the eye drops when crouching
+const LOOK = 0.0022;
+const TOUCH_LOOK = 0.005;
+
+export const BALL_R = 3.5;
+const THROW_MIN = 60; // release with no charge
+const THROW_MAX = 190; // fully charged
+const BALL_START: [number, number, number] = [40, BALL_R, 55]; // on the floor near the door
+
+// scratch vectors reused every frame (module scope so the frame loop may mutate them)
+const tmpDir = new Vector3();
+const tmpHand = new Vector3();
+const rootQ = new Quaternion();
+const parentQ = new Quaternion();
+const tiltQ = new Quaternion();
+const tiltE = new Euler();
+const phoneE = new Euler();
+const phoneOff = new Vector3();
+
+const SPAWN: [number, number, number] = [DOOR_X, PLAYER_R, HALF - 22]; // just inside the bedroom door
+
+/**
+ * Black & white vertically striped beanie. Built from outward-facing single-sided planes so it is
+ * invisible from the camera inside the head but shows up in the mirror.
+ */
+const Beanie = () => {
+  const S = 8.5; // slightly bigger than the head (8)
+  const H = 3.4; // how far the band comes down the head
+  const TOP = 4.02; // head top is at +4
+  const STRIPES = 6;
+  const sw = S / STRIPES;
+  const colors = (i: number) => (i % 2 === 0 ? "#111111" : "#f4f4f2");
+  const band = (rot: [number, number, number], pos: [number, number, number]) => (
+    <group position={pos} rotation={rot}>
+      {Array.from({ length: STRIPES }, (_, i) => (
+        <mesh key={i} position={[-S / 2 + sw / 2 + i * sw, 0, 0]}>
+          <planeGeometry args={[sw, H]} />
+          <meshStandardMaterial color={colors(i)} roughness={0.95} />
+        </mesh>
+      ))}
+      {/* folded brim */}
+      <mesh position={[0, -H / 2 + 0.5, 0.25]}>
+        <planeGeometry args={[S, 1]} />
+        <meshStandardMaterial color="#111111" roughness={0.95} />
+      </mesh>
+    </group>
+  );
+  const y = TOP - H / 2 + 0.3;
+  return (
+    <group>
+      {/* top: stripes run front-to-back */}
+      <group position={[0, TOP + 0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        {Array.from({ length: STRIPES }, (_, i) => (
+          <mesh key={i} position={[-S / 2 + sw / 2 + i * sw, 0, 0]}>
+            <planeGeometry args={[sw, S]} />
+            <meshStandardMaterial color={colors(i)} roughness={0.95} />
+          </mesh>
+        ))}
+      </group>
+      {band([0, Math.PI, 0], [0, y, -S / 2])}
+      {band([0, 0, 0], [0, y, S / 2])}
+      {band([0, -Math.PI / 2, 0], [-S / 2, y, 0])}
+      {band([0, Math.PI / 2, 0], [S / 2, y, 0])}
+    </group>
+  );
+};
+
+/** Blocky first-person avatar: arms and legs swing while walking, right hand carries the ball. */
+const Avatar = ({
+  hand,
+  leftHand,
+  swing,
+  throwAnim,
+  pitch,
+}: {
+  hand: React.RefObject<Object3D | null>;
+  leftHand: React.RefObject<Object3D | null>;
+  swing: React.RefObject<number>;
+  throwAnim: React.RefObject<number>;
+  pitch: React.RefObject<number>;
+}) => {
+  const can = useRef<Group>(null);
+  const root = useRef<Group>(null);
+  const bottle = useRef<Group>(null);
+  const phone = useRef<Group>(null);
+  const leftArm = useRef<Group>(null);
+  const rightArm = useRef<Group>(null);
+  const leftLeg = useRef<Group>(null);
+  const rightLeg = useRef<Group>(null);
+
+  useFrame(() => {
+    const s = swing.current;
+    const t = throwAnim.current; // 1 → 0 after a throw
+    // Both arms are raised forward and follow the view pitch so the hands stay in frame (FPS view model).
+    const p = pitch.current;
+    // +x rotation swings the arm forward (toward -z, where the camera looks)
+    // one-shot actions: drink (left arm up to the face) / pet (right arm patting forward-down)
+    const a = player.action;
+    const at = player.actionT;
+    const drink = a === "drink" ? Math.sin(Math.min(1, at / 1.6) * Math.PI) : 0; // 0→1→0 over 1.6 s
+    const pet = a === "pet" ? Math.abs(Math.sin(at * 9)) * (at < 1.4 ? 1 : 0) : 0;
+    const phoneUp = player.held === "phone" ? 1 : 0; // hold the phone up in front of the face
+    if (leftArm.current) {
+      leftArm.current.rotation.x = 1.25 + p + Math.sin(s) * 0.12 + drink * 1.1 + phoneUp * 0.35;
+      leftArm.current.rotation.z = 0.45 + drink * 0.35 + phoneUp * 0.55; // angle inward so the hand is in frame; more when drinking
+    }
+    if (rightArm.current) {
+      const charge = chargeLevel();
+      rightArm.current.rotation.x = 1.45 + p + t * 0.9 + Math.sin(s + Math.PI) * 0.08 - pet * 0.5 + charge * 0.9; // winds up overhead while charging
+      rightArm.current.rotation.z = -0.45;
+    }
+    // phone: centre of the view, a little low, ~10 units out; faces the camera (root space = yaw already applied)
+    if (phone.current) {
+      const eyeY = EYE - PLAYER_R + PLAYER_R; // root is at floor level (avatar offset), eye height from the floor
+      phoneE.set(p, 0, 0);
+      phoneOff.set(0, -2.2, -10).applyEuler(phoneE);
+      phone.current.position.set(phoneOff.x, eyeY + phoneOff.y, phoneOff.z);
+      phone.current.rotation.set(p - 0.12, 0, 0);
+    }
+    // held items: exact world-upright orientation facing the player (yaw only), regardless of the arm pose;
+    // the drink tips toward the face while drinking, the phone leans back a touch for readability
+    if (root.current) {
+      root.current.getWorldQuaternion(rootQ);
+      for (const [item, tilt] of [
+        [can.current, drink * 1.2],
+        [bottle.current, drink * 1.2],
+      ] as [Group | null, number][]) {
+        if (!item || !item.parent) continue;
+        item.parent.getWorldQuaternion(parentQ).invert();
+        tiltQ.setFromEuler(tiltE.set(tilt, 0, 0));
+        item.quaternion.copy(parentQ).multiply(rootQ).multiply(tiltQ);
+      }
+    }
+    if (can.current) can.current.visible = player.held === "spicy";
+    if (phone.current) phone.current.visible = player.held === "phone";
+    if (bottle.current) bottle.current.visible = player.held === "beer";
+    if (leftLeg.current) leftLeg.current.rotation.x = -Math.sin(s) * 0.7;
+    if (rightLeg.current) rightLeg.current.rotation.x = Math.sin(s) * 0.7;
+  });
+
+  const skin = "#f3c89a";
+  const shirt = "#3b82f6";
+  const pants = "#1f5d3a";
+
+  return (
+    <group ref={root} position={[0, -PLAYER_R, 0]}>
+      {/* phone, shown while held: pinned in front of the camera (positioned every frame in root space) */}
+      <group ref={phone} visible={false}>
+        <group position={[-(2 * PHONE_SCALE) / 14, -(19 * PHONE_SCALE) / 14, 0]}>
+          <Gltf src="/models/phone.gltf" scale={PHONE_SCALE} />
+        </group>
+      </group>
+      {/* head: y 24..32 — the camera sits inside it; back-face culling keeps it out of the first-person view */}
+      <group position={[0, 28.5, 0]}>
+        <mesh>
+          <boxGeometry args={[8, 8, 8]} />
+          <meshStandardMaterial color={skin} />
+        </mesh>
+        {/* Every feature is a single-sided plane facing outward, so nothing renders from inside the head. */}
+        <Beanie />
+
+        {/* eyes + mouth on the front face (-z) */}
+        {[-1.8, 1.8].map((ex, i) => (
+          <mesh key={i} position={[ex, 0.6, -4.02]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[1.2, 1.6]} />
+            <meshStandardMaterial color="#111" />
+          </mesh>
+        ))}
+        <mesh position={[0, -2, -4.02]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3, 0.5]} />
+          <meshStandardMaterial color="#7a3b2e" />
+        </mesh>
+      </group>
+      {/* torso: y 12..24 */}
+      <mesh position={[0, 18, 2]}>
+        <boxGeometry args={[9, 12, 3.6]} />
+        <meshStandardMaterial color={shirt} />
+      </mesh>
+      {/* legs pivot at hip (y 12) */}
+      <group ref={leftLeg} position={[-2.4, 12, 2]}>
+        <mesh position={[0, -6, 0]}>
+          <boxGeometry args={[4, 12, 4]} />
+          <meshStandardMaterial color={pants} />
+        </mesh>
+      </group>
+      <group ref={rightLeg} position={[2.4, 12, 2]}>
+        <mesh position={[0, -6, 0]}>
+          <boxGeometry args={[4, 12, 4]} />
+          <meshStandardMaterial color={pants} />
+        </mesh>
+      </group>
+      {/* arms pivot at shoulder (y 23) */}
+      <group ref={leftArm} position={[-6.6, 23, 1]}>
+        <mesh position={[0, -6, 0]}>
+          <boxGeometry args={[2.8, 12, 2.8]} />
+          <meshStandardMaterial color={skin} />
+        </mesh>
+        <object3D ref={leftHand} position={[0, -13, -1.5]} />
+        {/* spicy water can, shown while held */}
+        <group ref={can} position={[0, -13, -1.5]} visible={false}>
+          {/* rolled rim at the top edge */}
+          <mesh position={[0, 1.9, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.95, 0.09, 8, 24]} />
+            <meshStandardMaterial color="#cfcfcf" metalness={0.9} roughness={0.2} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[0.95, 0.95, 3.8, 16]} />
+            <meshStandardMaterial color="#f4f6f4" metalness={0.6} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 1.75, 0]}>
+            <cylinderGeometry args={[1.05, 1.05, 0.15, 16]} />
+            <meshStandardMaterial color="#8f8f92" metalness={0.9} roughness={0.35} />
+          </mesh>{" "}
+          {/* pull tab: hollow ring on a rivet */}
+          <mesh position={[0, 1.85, -0.23]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.34, 0.07, 8, 20]} />
+            <meshStandardMaterial color="#d9d9d9" metalness={0.9} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 1.85, 0.16]}>
+            <cylinderGeometry args={[0.1, 0.1, 0.16, 8]} />
+            <meshStandardMaterial color="#bfbfbf" metalness={0.9} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 0, 0]}>
+            <cylinderGeometry args={[0.96, 0.96, 1.1, 16]} />
+            <meshStandardMaterial color="#2bb5a0" metalness={0.4} roughness={0.4} />
+          </mesh>
+        </group>
+        {/* beer can, shown while held */}
+        <group ref={bottle} position={[0, -13, -1.5]} visible={false}>
+          {/* rolled rim at the top edge */}
+          <mesh position={[0, 1.7, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[1.05, 0.09, 8, 24]} />
+            <meshStandardMaterial color="#cfcfcf" metalness={0.9} roughness={0.2} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[1.05, 1.05, 3.4, 16]} />
+            <meshStandardMaterial color="#d4af37" metalness={0.6} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.5, 0]}>
+            <cylinderGeometry args={[1.06, 1.06, 1.1, 16]} />
+            <meshStandardMaterial color="#b3261e" metalness={0.4} roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 1.75, 0]}>
+            <cylinderGeometry args={[1, 1, 0.15, 16]} />
+            <meshStandardMaterial color="#8f8f92" metalness={0.9} roughness={0.35} />
+          </mesh>{" "}
+          {/* pull tab: hollow ring on a rivet */}
+          <mesh position={[0, 1.85, -0.23]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.34, 0.07, 8, 20]} />
+            <meshStandardMaterial color="#d9d9d9" metalness={0.9} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 1.85, 0.16]}>
+            <cylinderGeometry args={[0.1, 0.1, 0.16, 8]} />
+            <meshStandardMaterial color="#bfbfbf" metalness={0.9} roughness={0.3} />
+          </mesh>
+        </group>
+      </group>
+      <group ref={rightArm} position={[6.6, 23, 1]}>
+        <mesh position={[0, -6, 0]}>
+          <boxGeometry args={[2.8, 12, 2.8]} />
+          <meshStandardMaterial color={skin} />
+        </mesh>
+        {/* hand socket: the ball is snapped here every frame while held */}
+        <object3D ref={hand} position={[0, -13, -2]} />
+      </group>
+    </group>
+  );
+};
+
+const Player = ({ setLoading }: Props) => {
+  const q = useQuality();
+  const router = useRouter();
+  const get = useThree((s) => s.get);
+
+  // ---------- player body ----------
+  const [bodyRef, body] = useSphere<Group>(() => ({
+    mass: 70,
+    args: [PLAYER_R],
+    position: SPAWN,
+    fixedRotation: true,
+    linearDamping: 0,
+    collisionFilterGroup: GROUP_PLAYER,
+    collisionFilterMask: GROUP_WORLD,
+  }));
+  const pos = useRef(new Vector3(...SPAWN));
+  const vel = useRef(new Vector3());
+  useEffect(() => body.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [body]);
+  useEffect(() => body.velocity.subscribe((v) => vel.current.set(v[0], v[1], v[2])), [body]);
+
+  const yaw = useRef(0); // camera default looks down -z, i.e. into the room from the door
+  const pitch = useRef(0);
+  const swing = useRef(0);
+  const bob = useRef(0);
+  const throwAnim = useRef(0);
+  const crouchAmt = useRef(0);
+  const viewBlend = useRef(0);
+  const hand = useRef<Object3D>(null);
+  const leftHand = useRef<Object3D>(null);
+  const leftHandWorld = (out: Vector3) => (leftHand.current ? leftHand.current.getWorldPosition(out) : out.copy(pos.current));
+  const avatar = useRef<Group>(null);
+
+  // ---------- ball ----------
+  const held = useRef(false);
+  const thrownAt = useRef(0);
+  const scored = useRef(false);
+  const lastBallY = useRef(0);
+  const navigating = useRef(false);
+  const onHit = useRef<(name: string) => void>(null);
+  const [ballRef, ball] = useSphere<Mesh>(() => ({
+    mass: 8,
+    args: [BALL_R],
+    position: BALL_START,
+    linearDamping: 0.05,
+    angularDamping: 0.25,
+    collisionFilterGroup: GROUP_BALL,
+    collisionFilterMask: GROUP_WORLD,
+    onCollide: (e) => onHit.current?.(e.body.name),
+  }));
+  const ballPos = useRef(new Vector3());
+  const ballVel = useRef(new Vector3());
+  useEffect(() => ball.position.subscribe((p) => ballPos.current.set(p[0], p[1], p[2])), [ball]);
+  useEffect(() => ball.velocity.subscribe((v) => ballVel.current.set(v[0], v[1], v[2])), [ball]);
+
+  const pickUp = useCallback(() => {
+    held.current = true;
+    ball.collisionResponse.set(false);
+    ball.velocity.set(0, 0, 0);
+    ball.angularVelocity.set(0, 0, 0);
+  }, [ball]);
+
+  const ballSpot = useRef(new Vector3(...BALL_START));
+  useEffect(
+    () =>
+      registerInteractable({
+        id: "basketball",
+        position: ballSpot.current,
+        radius: 26,
+        anchor: () => ballSpot.current.clone().add(new Vector3(0, BALL_R + 3, 0)),
+        label: () => (held.current || player.action ? null : "pick up the basketball"),
+        onUse: () => pickUp(),
+      }),
+    [pickUp],
+  );
+
+  useEffect(() => {
+    onHit.current = (name) => {
+      const href = targets[name];
+      if (!href || navigating.current || held.current) return;
+      navigating.current = true;
+      setLoading(true);
+      pickUp();
+      setTimeout(() => go(router, href), 700);
+    };
+  }, [ball, router, setLoading, pickUp]);
+
+  // ---------- input: keyboard, pointer lock mouse-look, touch look ----------
+  useEffect(() => {
+    const keys = new Set<string>();
+    const sync = () => {
+      input.forward = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+      input.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+      input.sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
+      input.crouch = keys.has("KeyC");
+    };
+    const GAME_KEYS = new Set([
+      "KeyW",
+      "KeyA",
+      "KeyS",
+      "KeyD",
+      "KeyC",
+      "KeyE",
+      "KeyR",
+      "KeyF",
+      "Space",
+      "ShiftLeft",
+      "ShiftRight",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+    ]);
+    const down = (e: KeyboardEvent) => {
+      // while the mouse is captured, keep game keys from reaching the browser (scrolling, find, etc.)
+      if (document.pointerLockElement && GAME_KEYS.has(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === "KeyF") toggleFullscreen();
+      keys.add(e.code);
+      if (e.code === "Space") input.jump = true;
+      if (e.code === "KeyR") input.recall = true;
+      if (e.code === "KeyE") input.interact = true;
+      sync();
+    };
+    const up = (e: KeyboardEvent) => {
+      keys.delete(e.code);
+      sync();
+    };
+    const blur = () => {
+      keys.clear();
+      sync();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+
+    const el = get().gl.domElement;
+    const locked = () => document.pointerLockElement === el;
+    // In fullscreen the Keyboard Lock API lets us capture Ctrl+W / Ctrl+T / Alt+Tab-style combos so they never fire.
+    const lockKeys = () => {
+      const kb = (navigator as Navigator & { keyboard?: { lock?: () => Promise<void> } }).keyboard;
+      if (document.fullscreenElement && kb?.lock) kb.lock().catch(() => {});
+    };
+    const onFullscreen = () => lockKeys();
+    const onLockChange = () => lockKeys();
+    document.addEventListener("fullscreenchange", onFullscreen);
+    document.addEventListener("pointerlockchange", onLockChange);
+    const onMouseMove = (e: MouseEvent) => {
+      if (!locked()) return;
+      if (player.deskMode) {
+        cursor.dx += e.movementX;
+        cursor.dy += e.movementY;
+        return;
+      }
+      input.yawDelta -= e.movementX * LOOK;
+      input.pitchDelta -= e.movementY * LOOK;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return; // touch look/throw handled below
+      if (!q.isTouch && !locked()) {
+        el.requestPointerLock?.();
+        return;
+      }
+      if (e.button === 0 && cursor.hover && !player.deskMode) {
+        // grab the desk mouse: hold to drive the cursor, release to let go
+        player.deskMode = true;
+        cursor.active = true;
+        cursor.dragging = true;
+        return;
+      }
+      if (e.button === 0 && (player.hasBall || player.held === "phone")) beginCharge();
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      if (e.button === 0 && cursor.dragging) {
+        cursor.dragging = false;
+        player.deskMode = false;
+        cursor.active = false;
+        return;
+      }
+      if (e.button === 0) releaseThrow();
+    };
+    // Touch: drag anywhere on the canvas to look (joystick & buttons are DOM and sit above the canvas).
+    const touches = new Map<number, { x: number; y: number }>();
+    const onTouchDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    const onTouchMove = (e: PointerEvent) => {
+      const t = touches.get(e.pointerId);
+      if (!t) return;
+      if (player.deskMode) {
+        cursor.dx += (e.clientX - t.x) * 2;
+        cursor.dy += (e.clientY - t.y) * 2;
+      } else {
+        input.yawDelta -= (e.clientX - t.x) * TOUCH_LOOK;
+        input.pitchDelta -= (e.clientY - t.y) * TOUCH_LOOK;
+      }
+      t.x = e.clientX;
+      t.y = e.clientY;
+    };
+    const onTouchUp = (e: PointerEvent) => touches.delete(e.pointerId);
+
+    el.addEventListener("mousemove", onMouseMove);
+    el.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    el.addEventListener("pointerdown", onTouchDown);
+    window.addEventListener("pointermove", onTouchMove);
+    window.addEventListener("pointerup", onTouchUp);
+    window.addEventListener("pointercancel", onTouchUp);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      document.removeEventListener("pointerlockchange", onLockChange);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      el.removeEventListener("mousemove", onMouseMove);
+      el.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("pointerdown", onTouchDown);
+      window.removeEventListener("pointermove", onTouchMove);
+      window.removeEventListener("pointerup", onTouchUp);
+      window.removeEventListener("pointercancel", onTouchUp);
+      if (document.pointerLockElement === el) document.exitPointerLock();
+    };
+  }, [get, q.isTouch]);
+
+  // ---------- per-frame: look, move, animate, carry / throw / recall the ball ----------
+  useFrame((state, dt) => {
+    const cam = state.camera;
+
+    // look (ignored while viewing a screen; the camera is driven to the view target instead)
+    if (getViewing()) {
+      input.yawDelta = 0;
+      input.pitchDelta = 0;
+    }
+    yaw.current += input.yawDelta;
+    pitch.current = Math.max(-1.4, Math.min(1.4, pitch.current + input.pitchDelta));
+    input.yawDelta = 0;
+    input.pitchDelta = 0;
+
+    // move (velocity on the physics body; keep gravity's y)
+    const frozen = player.deskMode || getViewing() !== null;
+    const f = frozen ? 0 : input.forward,
+      r = frozen ? 0 : input.right;
+    const len = Math.hypot(f, r) || 1;
+    const sin = Math.sin(yaw.current),
+      cos = Math.cos(yaw.current);
+    // forward in world = (-sin yaw, 0, -cos yaw); right = (cos yaw, 0, -sin yaw)
+    const speed = WALK * (input.crouch ? 0.5 : input.sprint ? 1.8 : 1);
+    const vx = ((-sin * f + cos * r) / len) * speed;
+    const vz = ((-cos * f - sin * r) / len) * speed;
+    // crouch: ease the eye (and the avatar) down
+    crouchAmt.current += ((input.crouch ? 1 : 0) - crouchAmt.current) * Math.min(1, dt * 10);
+    const drop = crouchAmt.current * CROUCH_DROP;
+    let vy = vel.current.y;
+    if (input.jump) {
+      if (Math.abs(vy) < 0.5 && !player.deskMode) vy = JUMP;
+      input.jump = false;
+    }
+    body.wakeUp();
+    body.velocity.set(vx, vy, vz);
+
+    // animation
+    const moving = f !== 0 || r !== 0;
+    swing.current += (moving ? (input.sprint ? 13 : 9) : 0) * dt;
+    if (!moving) swing.current *= 0.9;
+    bob.current += (moving ? 9 : 0) * dt;
+    throwAnim.current = Math.max(0, throwAnim.current - dt * 4);
+
+    // camera follows the body
+    const p = pos.current;
+    playerPos.copy(p);
+    cam.position.set(p.x, p.y - PLAYER_R + EYE - drop + (moving ? Math.sin(bob.current * 2) * 0.6 : 0), p.z);
+    cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
+    if (viewTarget) {
+      // glide toward the screen and look at it
+      viewBlend.current = Math.min(1, viewBlend.current + dt * 2.2);
+      cam.position.lerp(viewTarget.pos, viewBlend.current);
+      cam.lookAt(viewTarget.look);
+    } else viewBlend.current = 0;
+    if (avatar.current) {
+      avatar.current.position.set(p.x, p.y - drop, p.z);
+      avatar.current.rotation.y = yaw.current;
+    }
+
+    // interactables: nearest one in range sets the HUD prompt; E uses it
+    const near = nearestInteractable(p);
+    if (getViewing()) {
+      setPrompt("stop viewing", viewTarget ? viewTarget.look.clone().add(new Vector3(0, 6, 0)) : p);
+      if (input.interact) {
+        input.interact = false;
+        setViewing(null);
+      }
+      input.throwQueued = false;
+      input.charging = false;
+    } else if (player.deskMode) {
+      // sitting at the desk: only the cursor moves; E lets go of the mouse
+      setPrompt("let go of the mouse", new Vector3(DESK_MOUSE[0], DESK_MOUSE[1] + 4, DESK_MOUSE[2]));
+      if (input.interact) {
+        input.interact = false;
+        player.deskMode = false;
+        cursor.active = false;
+      }
+      input.throwQueued = false;
+      input.charging = false;
+    }
+    const holdingPhone = player.held === "phone" && !player.action;
+    const holdingCan = player.held !== null && !holdingPhone && !player.action;
+    if (player.deskMode || getViewing()) {
+      // prompt already set above
+    } else if (holdingPhone && near && near.id === "phone-stand") {
+      setPrompt(near.label(), near.anchor ? near.anchor() : near.position);
+    } else if (holdingPhone) {
+      // the phone is pinned in front of the camera; float the prompt just above it
+      cam.getWorldDirection(tmpDir);
+      const above = cam.position
+        .clone()
+        .add(tmpDir.multiplyScalar(10))
+        .add(new Vector3(0, 3.2, 0));
+      setPrompt("send Brody an email · hold click to throw", above);
+    } else if (holdingCan) {
+      leftHandWorld(tmpHand);
+      setPrompt(player.held === "beer" ? "drink the beer" : "drink the spicy water", tmpHand.clone().add(new Vector3(0, 4, 0)));
+    } else if (near) {
+      const a = near.anchor ? near.anchor() : near.position.clone().setY(near.promptHeight ?? 30);
+      setPrompt(near.hidden ? null : near.label(), a);
+    } else setPrompt(null);
+    if (input.interact && !player.deskMode && !getViewing()) {
+      input.interact = false;
+      if (holdingPhone && near && near.id === "phone-stand") {
+        near.onUse();
+      } else if (holdingPhone) {
+        window.open(EMAIL_HREF, "_blank", "noopener");
+      } else if (holdingCan) {
+        player.action = "drink";
+        player.actionT = 0;
+      } else if (near) near.onUse();
+    }
+    // advance the current one-shot action
+    if (player.action) {
+      player.actionT += dt;
+      if (player.action === "drink" && player.actionT > 1.6) {
+        player.held = null;
+        player.action = null;
+        completeQuest("drink");
+      } else if (player.action === "pet" && player.actionT > 1.4) {
+        player.action = null;
+      }
+    }
+
+    // throw the phone (same charge as the ball)
+    if (player.held === "phone" && input.throwQueued && player.throwPhone) {
+      input.throwQueued = false;
+      const power = input.throwPower;
+      cam.getWorldDirection(tmpDir);
+      tmpDir.y += 0.35 - power * 0.1;
+      tmpDir.normalize();
+      const speed = THROW_MIN + (THROW_MAX - THROW_MIN) * power;
+      leftHandWorld(tmpHand);
+      const start = tmpHand.clone().add(tmpDir.clone().multiplyScalar(4));
+      player.throwPhone([start.x, start.y, start.z], [tmpDir.x * speed + vx * 0.5, tmpDir.y * speed, tmpDir.z * speed + vz * 0.5]);
+      player.held = null;
+      throwAnim.current = 1;
+    }
+
+    // ball
+    if (input.recall) {
+      input.recall = false;
+      if (!held.current) pickUp();
+    }
+    player.hasBall = held.current;
+    ballSpot.current.copy(ballPos.current);
+    if (held.current && hand.current) {
+      hand.current.getWorldPosition(tmpHand);
+      ball.wakeUp();
+      ball.position.set(tmpHand.x, tmpHand.y, tmpHand.z);
+      ball.velocity.set(0, 0, 0);
+      ball.angularVelocity.set(0, 0, 0);
+      ball.rotation.set(0, yaw.current, 0);
+      if (input.throwQueued) {
+        input.throwQueued = false;
+        const power = input.throwPower;
+        held.current = false;
+        thrownAt.current = state.clock.elapsedTime;
+        scored.current = false;
+        throwAnim.current = 1;
+        cam.getWorldDirection(tmpDir);
+        // basketball arc: extra lift so a soft charge lobs and a full charge drives
+        tmpDir.y += 0.45 - power * 0.15;
+        tmpDir.normalize();
+        const speed = THROW_MIN + (THROW_MAX - THROW_MIN) * power;
+        const start = tmpHand.clone().add(tmpDir.clone().multiplyScalar(BALL_R + 3));
+        ball.position.set(start.x, start.y, start.z);
+        ball.collisionResponse.set(true);
+        ball.velocity.set(tmpDir.x * speed + vx * 0.5, tmpDir.y * speed, tmpDir.z * speed + vz * 0.5);
+        ball.angularVelocity.set(-tmpDir.z * 8, 0, tmpDir.x * 8); // backspin
+      }
+    } else {
+      if (player.held !== "phone") {
+        input.throwQueued = false;
+        input.charging = false;
+      }
+      // bucket detection: ball passes down through the rim
+      const bp = ballPos.current;
+      const inRim = Math.hypot(bp.x - RIM_CENTER[0], bp.z - RIM_CENTER[2]) < RIM_R - 1;
+      if (!scored.current && inRim && lastBallY.current > RIM_Y && bp.y <= RIM_Y && ballVel.current.y < 0) {
+        scored.current = true;
+        completeQuest("basket");
+      }
+      lastBallY.current = bp.y;
+      // if it ever leaves the room, put it back by the door
+      const lost = bp.y < -40 || Math.abs(bp.x) > 200 || Math.abs(bp.z) > 200;
+      if (lost) {
+        ball.position.set(...BALL_START);
+        ball.velocity.set(0, 0, 0);
+      }
+    }
+  });
+
+  const ballTex = useTexture("/textures/room/basketball.jpg");
+
+  return (
+    <>
+      <group ref={bodyRef} name="player" />
+      <group ref={avatar}>
+        <Avatar hand={hand} leftHand={leftHand} swing={swing} throwAnim={throwAnim} pitch={pitch} />
+      </group>
+      <mesh ref={ballRef} name="ball" castShadow>
+        <sphereGeometry args={[BALL_R, q.sphereSegments, q.sphereSegments]} />
+        <meshStandardMaterial map={ballTex} color="#d9a27a" roughness={0.9} />
+      </mesh>
+    </>
+  );
+};
+
+export default Player;

@@ -1,8 +1,18 @@
-import '../styles/globals.css'
-import type { AppProps } from 'next/app'
+import "../styles/globals.css";
+import type { AppProps } from "next/app";
+import Head from "next/head";
+import { QualityContext, useDetectQuality } from "../lib/quality";
 
-function MyApp({ Component, pageProps }: AppProps) {
-  return <Component {...pageProps} />
+export default function App({ Component, pageProps }: AppProps) {
+  const quality = useDetectQuality();
+  return (
+    <QualityContext.Provider value={quality}>
+      <Head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+        <meta name="theme-color" content="#000000" />
+        <meta name="description" content="Brody McFarland — interactive 3D portfolio. Shoot the ball at objects to explore." />
+      </Head>
+      <Component {...pageProps} />
+    </QualityContext.Provider>
+  );
 }
-
-export default MyApp

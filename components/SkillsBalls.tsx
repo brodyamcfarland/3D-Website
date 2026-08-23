@@ -1,68 +1,46 @@
 import { useSphere } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
-import { Texture } from "three";
+import { Mesh } from "three";
+import { skills, type Skill } from "../lib/portfolio";
+import { useQuality } from "../lib/quality";
 
-interface BallProps {
-     position: [x: number, y: number, z: number];
-     texture: Texture;
+const R = 6;
+
+// warm the cache so dropping the balls does not suspend the scene
+skills.forEach((s) => useTexture.preload(s.texture));
+
+const SkillBall = ({ skill, position }: { skill: Skill; position: [number, number, number] }) => {
+  const q = useQuality();
+  const [ref] = useSphere<Mesh>(() => ({
+    args: [R],
+    mass: 3,
+    position,
+    angularDamping: 0.4,
+    linearDamping: 0.1,
+  }));
+  const map = useTexture(skill.texture);
+  return (
+    <mesh ref={ref} name={`skill_${skill.id}`} castShadow>
+      <sphereGeometry args={[R, q.sphereSegments, q.sphereSegments]} />
+      <meshStandardMaterial map={map} roughness={0.5} />
+    </mesh>
+  );
+};
+
+interface Props {
+  /** where the balls spawn (e.g. above the ceiling trapdoor); they are scattered around it */
+  origin: [number, number, number];
 }
 
-const Ball = ({ position, texture }: BallProps) => {
-     const [physicsRef, api] = useSphere<any>(() => ({
-          args: [15],
-          mass: 10,
-          position,
-          angularDamping: 1,
-     }));
-
-     return (
-          <mesh ref={physicsRef}>
-               <sphereGeometry args={[10, 32, 32]} />
-               <meshBasicMaterial map={texture} />
-          </mesh>
-     );
-};
-
-const SkillsBalls = () => {
-     const textures = [
-          useTexture("/textures/skill_textures/typescript.png"),
-          useTexture("/textures/skill_textures/ethereum.png"),
-          useTexture("/textures/skill_textures/git.jpg"),
-          useTexture("/textures/skill_textures/javascript.png"),
-          useTexture("/textures/skill_textures/solidity.png"),
-          useTexture("/textures/skill_textures/tailwind.png"),
-          useTexture("/textures/skill_textures/DREI.jpg"),
-          useTexture("/textures/skill_textures/node.png"),
-          useTexture("/textures/skill_textures/firebase.jpg"),
-          useTexture("/textures/skill_textures/postgres.png"),
-          useTexture("/textures/skill_textures/prisma.png"),
-     ];
-
-     const balls: BallProps[] = [
-          { position: [-10, 100, 10], texture: textures[0] },
-          { position: [-40, 90, 10], texture: textures[1] },
-          { position: [10, 80, -10], texture: textures[2] },
-          { position: [30, 70, 10], texture: textures[3] },
-          { position: [10, 60, 30], texture: textures[4] },
-          { position: [30, 80, 60], texture: textures[5] },
-          { position: [30, 100, -20], texture: textures[6] },
-          { position: [30, 110, 40], texture: textures[7] },
-          { position: [10, 90, 40], texture: textures[8] },
-          { position: [10, 90, -30], texture: textures[9] },
-          { position: [10, 110, -50], texture: textures[10] },
-     ];
-
-     return (
-          <>
-               {balls.map((ball, index) => (
-                    <Ball
-                         key={index}
-                         position={ball.position}
-                         texture={ball.texture}
-                    />
-               ))}
-          </>
-     );
-};
+/** One ball per skill on the 2-D site, dropped in a loose spiral from `origin`. */
+const SkillsBalls = ({ origin }: Props) => (
+  <>
+    {skills.map((s, i) => {
+      const a = i * 2.4,
+        r = 3 + (i % 5) * 2.2;
+      return <SkillBall key={s.id} skill={s} position={[origin[0] + r * Math.cos(a), origin[1] + i * 4, origin[2] + r * Math.sin(a)]} />;
+    })}
+  </>
+);
 
 export default SkillsBalls;

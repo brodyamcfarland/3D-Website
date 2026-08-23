@@ -1,0 +1,326 @@
+import { useProgress } from "@react-three/drei";
+import Link from "next/link";
+import { useRouter } from "next/router";
+import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import type { IconType } from "react-icons";
+import {
+  TbArrowDown,
+  TbArrowUp,
+  TbArrowsMove,
+  TbChevronDown,
+  TbChevronUp,
+  TbKeyboard,
+  TbMaximize,
+  TbBallBasketball,
+  TbBottle,
+  TbBrandGithub,
+  TbDeviceLaptop,
+  TbCheck,
+  TbExternalLink,
+  TbHandClick,
+  TbHandFinger,
+  TbHome,
+  TbMoon,
+  TbMouse,
+  TbPaw,
+  TbRefresh,
+  TbRun,
+  TbStar,
+  TbSun,
+  TbTarget,
+  TbWind,
+  TbX,
+} from "react-icons/tb";
+import { SLEEP_FADE_MS, useDayNight } from "../lib/daynight";
+import { toggleFullscreen } from "../lib/fullscreen";
+import { chargeLevel, input } from "../lib/input";
+import { navLinks, profile, projects } from "../lib/portfolio";
+import { setViewing, useViewing } from "../lib/player";
+import { useQuality } from "../lib/quality";
+import { type QuestId, useQuests } from "../lib/quests";
+import MusicToggle from "./Music";
+import TouchControls from "./TouchControls";
+
+interface Props {
+  loading: boolean;
+}
+
+const card = "rounded-2xl border border-white/10 bg-black/70 shadow-lg shadow-black/40 backdrop-blur-md";
+
+/** Shot power meter; polls the charge each frame while the throw button is held. */
+const PowerBar = () => {
+  const [level, setLevel] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      setLevel(input.charging ? chargeLevel() : 0);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  if (level <= 0) return null;
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-[56%] z-10 h-2 w-44 -translate-x-1/2 overflow-hidden rounded-full border border-white/30 bg-black/70">
+      <div className="h-full bg-gradient-to-r from-[#4ec2e2] to-[#ff8a3d]" style={{ width: `${Math.round(level * 100)}%` }} />
+    </div>
+  );
+};
+
+const QUEST_ICONS: Record<QuestId, IconType> = { drink: TbBottle, pet: TbPaw, fan: TbWind, basket: TbBallBasketball, sleep: TbMoon, desk: TbArrowUp };
+
+const QuestLog = () => {
+  const quests = useQuests();
+  const done = quests.filter((q) => q.done).length;
+  return (
+    <div className={`pointer-events-auto w-56 p-3 text-xs md:w-64 md:text-sm ${card}`}>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
+          <TbTarget size={15} /> Quests
+        </span>
+        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-gray-300">
+          {done}/{quests.length}
+        </span>
+      </div>
+      <ul className="space-y-1.5">
+        {quests.map((q) => {
+          const Icon = QUEST_ICONS[q.id];
+          return (
+            <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : "text-gray-100"}`}>
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "bg-white/10 text-gray-200"}`}
+              >
+                {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
+              </span>
+              <span className={q.done ? "line-through" : ""}>{q.title}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+};
+
+const Key = ({ children }: { children: ReactNode }) => (
+  <kbd className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gray-100 md:text-[11px]">{children}</kbd>
+);
+
+const Hint = ({ icon: Icon, keys, label }: { icon: IconType; keys: ReactNode[]; label: string }) => (
+  <li className="flex items-center gap-1.5 whitespace-nowrap">
+    <Icon size={16} className="text-[#4ec2e2]" />
+    {keys.map((k, i) => (
+      <Key key={i}>{k}</Key>
+    ))}
+    <span className="text-gray-300">{label}</span>
+  </li>
+);
+
+/** Controls cheat-sheet pinned bottom-left as a vertical list; collapsible (remembered per browser). */
+// open/closed state lives outside React so it can be read from localStorage without a setState-in-effect
+let controlsOpen: boolean | null = null;
+const controlsListeners = new Set<() => void>();
+const readControlsOpen = () => {
+  if (controlsOpen === null) {
+    try {
+      controlsOpen = localStorage.getItem("controls") !== "hidden";
+    } catch {
+      controlsOpen = true;
+    }
+  }
+  return controlsOpen;
+};
+const setControlsOpen = (v: boolean) => {
+  controlsOpen = v;
+  try {
+    localStorage.setItem("controls", v ? "shown" : "hidden");
+  } catch {}
+  controlsListeners.forEach((l) => l());
+};
+const subscribeControls = (l: () => void) => {
+  controlsListeners.add(l);
+  return () => {
+    controlsListeners.delete(l);
+  };
+};
+
+const Controls = () => {
+  const open = useSyncExternalStore(subscribeControls, readControlsOpen, () => true);
+  const toggle = () => setControlsOpen(!open);
+  return (
+    <div className={`pointer-events-auto absolute bottom-4 left-4 z-10 text-[11px] md:text-xs ${card}`}>
+      <button onClick={toggle} className="flex w-full items-center justify-between gap-4 px-3 py-2 text-gray-200 hover:bg-white/5">
+        <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
+          <TbKeyboard size={15} /> Controls
+        </span>
+        {open ? <TbChevronDown size={15} /> : <TbChevronUp size={15} />}
+      </button>
+      {open && (
+        <ul className="flex flex-col gap-1.5 border-t border-white/10 px-3 py-2">
+          <Hint icon={TbArrowsMove} keys={["W", "A", "S", "D"]} label="move" />
+          <Hint icon={TbMouse} keys={["mouse"]} label="look" />
+          <Hint icon={TbHandClick} keys={["hold click"]} label="shoot / throw" />
+          <Hint icon={TbHandFinger} keys={["E"]} label="use" />
+          <Hint icon={TbRefresh} keys={["R"]} label="recall ball" />
+          <Hint icon={TbRun} keys={["shift"]} label="sprint" />
+          <Hint icon={TbArrowDown} keys={["C"]} label="crouch" />
+          <Hint icon={TbMaximize} keys={["F"]} label="fullscreen (locks Ctrl/Alt combos)" />
+          <Hint icon={TbArrowUp} keys={["space"]} label="jump" />
+        </ul>
+      )}
+    </div>
+  );
+};
+
+/** Projects browser shown while viewing the laptop screen. */
+const ProjectCard = ({ p, big }: { p: (typeof projects)[number]; big?: boolean }) => (
+  <li className={`overflow-hidden rounded-xl border border-white/10 bg-white/5 ${big ? "sm:flex" : ""}`}>
+    <div className={`flex items-center justify-center bg-black/40 p-2 ${big ? "h-56 sm:h-auto sm:w-1/2" : "h-40"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/textures/projects/full/${p.id}.jpg`} alt={p.title} className="max-h-full max-w-full rounded-md object-contain" />
+    </div>
+    <div className={`p-3 ${big ? "sm:w-1/2 sm:p-4" : ""}`}>
+      <p className={`font-semibold ${big ? "text-base" : ""}`}>{p.title}</p>
+      <p className="mt-0.5 text-xs text-gray-300">{p.blurb}</p>
+      <p className="mt-1.5 flex flex-wrap gap-1">
+        {p.stack.map((t) => (
+          <span key={t} className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-gray-300">
+            {t}
+          </span>
+        ))}
+      </p>
+      <div className="mt-2 flex gap-2 text-xs">
+        <a
+          href={p.href}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1 rounded-lg bg-[#4ec2e2]/20 px-2 py-1 text-[#4ec2e2] hover:bg-[#4ec2e2]/30"
+        >
+          <TbExternalLink size={13} /> Live
+        </a>
+        {p.github && (
+          <a
+            href={p.github}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-gray-200 hover:bg-white/20"
+          >
+            <TbBrandGithub size={13} /> Code
+          </a>
+        )}
+      </div>
+    </div>
+  </li>
+);
+
+const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
+  const featured = projects.filter((p) => p.featured);
+  const older = projects.filter((p) => !p.featured);
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
+      <div className={`max-h-[85vh] w-full max-w-4xl overflow-y-auto p-5 ${card}`}>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-semibold tracking-wide">
+            <TbDeviceLaptop className="text-[#4ec2e2]" /> Projects
+          </h2>
+          <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm text-gray-200 hover:bg-white/10">
+            <TbX size={16} /> Close <Key>E</Key>
+          </button>
+        </div>
+        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-[#4ec2e2]">
+          <TbStar size={14} /> Featured
+        </h3>
+        <ul className="mb-5 grid gap-3 lg:grid-cols-2">
+          {featured.map((p) => (
+            <ProjectCard key={p.id} p={p} big />
+          ))}
+        </ul>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">Earlier projects</h3>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {older.map((p) => (
+            <ProjectCard key={p.id} p={p} />
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+};
+
+/** Everything that sits on top of the canvas: name, nav, quest log, power meter, help, touch controls, loader. */
+const Hud = ({ loading }: Props) => {
+  const { isTouch } = useQuality();
+  const { active, progress } = useProgress();
+  const router = useRouter();
+  const { asleep, night } = useDayNight();
+  const viewing = useViewing();
+
+  return (
+    <>
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
+        <div className="flex flex-col gap-2">
+          <div className={`pointer-events-auto flex items-center gap-3 px-3 py-2 ${card}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/textures/ui/hero.png" alt="" className="h-10 w-10 rounded-full border border-[#4ec2e2]/60 object-cover" />
+            <div>
+              <p className="text-sm font-semibold leading-tight tracking-wide md:text-base">{profile.name}</p>
+              <p className="text-[10px] uppercase tracking-widest text-[#4ec2e2]">{profile.title}</p>
+            </div>
+          </div>
+          <QuestLog />
+        </div>
+        <nav className={`pointer-events-auto flex items-center gap-1 p-1 text-xs md:text-sm ${card}`}>
+          {navLinks.map((l) => {
+            const activeLink = !l.external && router.pathname === l.href;
+            const cls = `flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 transition ${activeLink ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "text-gray-200 hover:bg-white/10"}`;
+            return l.external ? (
+              <a key={l.href} href={l.href} className={cls}>
+                <TbExternalLink size={15} /> {l.label}
+              </a>
+            ) : (
+              <Link key={l.href} href={l.href} className={cls}>
+                <TbHome size={15} /> {l.label}
+              </Link>
+            );
+          })}
+          <span className="mx-1 h-5 w-px bg-white/10" />
+          <button
+            onClick={toggleFullscreen}
+            className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
+            title="Fullscreen (F)"
+          >
+            <TbMaximize size={16} />
+          </button>
+          <span className="flex items-center px-2 text-gray-300" title={night ? "Night" : "Day"}>
+            {night ? <TbMoon size={16} /> : <TbSun size={16} />}
+          </span>
+          <MusicToggle />
+        </nav>
+      </header>
+
+      {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
+
+      {/* sleep fade */}
+      <div
+        className="pointer-events-none absolute inset-0 z-30 bg-black transition-opacity ease-in-out"
+        style={{ opacity: asleep ? 1 : 0, transitionDuration: `${SLEEP_FADE_MS}ms` }}
+      />
+
+      {/* crosshair */}
+      <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/70 mix-blend-difference" />
+
+      <PowerBar />
+
+      {isTouch ? <TouchControls /> : <Controls />}
+
+      {(loading || active) && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/70 backdrop-blur-sm">
+          <div className="h-1.5 w-44 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full bg-[#4ec2e2] transition-[width]" style={{ width: `${loading ? 100 : Math.round(progress)}%` }} />
+          </div>
+          <p className="animate-pulse text-xs uppercase tracking-widest text-[#4ec2e2]">{loading ? "Loading" : `Loading ${Math.round(progress)}%`}</p>
+        </div>
+      )}
+    </>
+  );
+};
+
+export default Hud;

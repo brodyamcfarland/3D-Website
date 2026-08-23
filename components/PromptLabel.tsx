@@ -1,0 +1,27 @@
+import { Html } from "@react-three/drei";
+import { usePrompt } from "../lib/interact";
+import { useQuality } from "../lib/quality";
+
+/** "Press E to …" label floating in the scene above the thing you can use. */
+const PromptLabel = () => {
+  const prompt = usePrompt();
+  const { isTouch } = useQuality();
+  if (!prompt) return null;
+  return (
+    <Html position={prompt.anchor} center zIndexRange={[5, 0]} style={{ pointerEvents: "none", whiteSpace: "nowrap" }}>
+      <div className="rounded-xl border border-[#4ec2e2]/50 bg-black/75 px-3 py-1.5 text-sm tracking-wide text-white backdrop-blur-md md:text-base">
+        {isTouch ? (
+          <>
+            Tap <span className="text-[#4ec2e2]">✋</span> to {prompt.text}
+          </>
+        ) : (
+          <>
+            Press <kbd className="rounded bg-white/15 px-1.5 font-semibold">E</kbd> to {prompt.text}
+          </>
+        )}
+      </div>
+    </Html>
+  );
+};
+
+export default PromptLabel;
