@@ -13,7 +13,7 @@ interface Props {
 const Page = ({ title, children }: Props) => {
   const [loading, setLoading] = useState(false);
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-black text-white">
+    <div className="relative h-dvh w-full select-none overflow-hidden overscroll-none bg-black text-white">
       <Head>
         <title>{`${title} · ${profile.name}`}</title>
       </Head>

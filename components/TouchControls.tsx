@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { TbArrowUp, TbBallBasketball, TbHandFinger, TbRefresh } from "react-icons/tb";
 import { beginCharge, input, queueInteract, queueRecall, releaseThrow } from "../lib/input";
 
-const RADIUS = 48; // joystick travel in px
+const RADIUS = 44; // joystick travel in px
 
 /** Left-thumb joystick that writes into the shared input state. */
 const Joystick = () => {

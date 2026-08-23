@@ -481,34 +481,47 @@ const Player = ({ setLoading }: Props) => {
       }
       if (e.button === 0) releaseThrow();
     };
-    // Touch: drag anywhere on the canvas to look (joystick & buttons are DOM and sit above the canvas).
-    const touches = new Map<number, { x: number; y: number }>();
-    const onTouchDown = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") return;
-      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // Touch: one finger on the canvas looks around (the joystick / buttons are DOM and never reach the canvas).
+    // Native touch events + preventDefault so the browser cannot turn the drag into a scroll / refresh gesture.
+    let lookId: number | null = null;
+    let lookX = 0,
+      lookY = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      if (lookId !== null) return;
+      const t = e.changedTouches[0];
+      lookId = t.identifier;
+      lookX = t.clientX;
+      lookY = t.clientY;
     };
-    const onTouchMove = (e: PointerEvent) => {
-      const t = touches.get(e.pointerId);
-      if (!t) return;
-      if (player.deskMode) {
-        cursor.dx += (e.clientX - t.x) * 2;
-        cursor.dy += (e.clientY - t.y) * 2;
-      } else {
-        input.yawDelta -= (e.clientX - t.x) * TOUCH_LOOK;
-        input.pitchDelta -= (e.clientY - t.y) * TOUCH_LOOK;
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== lookId) continue;
+        const dx = t.clientX - lookX,
+          dy = t.clientY - lookY;
+        lookX = t.clientX;
+        lookY = t.clientY;
+        if (player.deskMode) {
+          cursor.dx += dx * 2;
+          cursor.dy += dy * 2;
+        } else {
+          input.yawDelta -= dx * TOUCH_LOOK;
+          input.pitchDelta -= dy * TOUCH_LOOK;
+        }
       }
-      t.x = e.clientX;
-      t.y = e.clientY;
     };
-    const onTouchUp = (e: PointerEvent) => touches.delete(e.pointerId);
+    const onTouchEnd = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) if (t.identifier === lookId) lookId = null;
+    };
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
 
     el.addEventListener("mousemove", onMouseMove);
     el.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointerup", onPointerUp);
-    el.addEventListener("pointerdown", onTouchDown);
-    window.addEventListener("pointermove", onTouchMove);
-    window.addEventListener("pointerup", onTouchUp);
-    window.addEventListener("pointercancel", onTouchUp);
     return () => {
       document.removeEventListener("fullscreenchange", onFullscreen);
       document.removeEventListener("pointerlockchange", onLockChange);
@@ -518,10 +531,10 @@ const Player = ({ setLoading }: Props) => {
       el.removeEventListener("mousemove", onMouseMove);
       el.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
-      el.removeEventListener("pointerdown", onTouchDown);
-      window.removeEventListener("pointermove", onTouchMove);
-      window.removeEventListener("pointerup", onTouchUp);
-      window.removeEventListener("pointercancel", onTouchUp);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
       if (document.pointerLockElement === el) document.exitPointerLock();
     };
   }, [get, q.isTouch]);
