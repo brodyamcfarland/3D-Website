@@ -1,5 +1,5 @@
-// Single source of truth for content. Mirrors https://website-v3-orcin.vercel.app/
-export const PORTFOLIO_URL = "https://website-v3-orcin.vercel.app/";
+// Single source of truth for content. Mirrors https://brodymcfarland.com/
+export const PORTFOLIO_URL = "https://brodymcfarland.com/";
 
 export const profile = {
   name: "Brody McFarland",

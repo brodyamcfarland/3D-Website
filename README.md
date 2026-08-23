@@ -1,6 +1,6 @@
 # 3D Portfolio
 
-Interactive 3D version of [brodymcfarland's portfolio](https://website-v3-orcin.vercel.app/). Shoot the ball at objects to navigate.
+Interactive 3D version of [brodymcfarland's portfolio](https://brodymcfarland.com/). Shoot the ball at objects to navigate.
 
 Next.js 16 · React 19 · React Three Fiber 9 · drei 10 · cannon physics · Tailwind 4
 
