@@ -307,36 +307,36 @@ const Hud = ({ loading }: Props) => {
           </div>
           <QuestLog />
         </div>
-        <nav className={`pointer-events-auto flex items-center gap-1 p-1 text-xs md:text-sm ${card}`}>
+        <nav className={`pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 p-1 text-xs md:text-sm sm:gap-1 ${card}`}>
           {navLinks.map((l) => {
             const activeLink = !l.external && router.pathname === l.href;
-            const cls = `flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 transition ${activeLink ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "text-gray-200 hover:bg-white/10"}`;
+            const cls = `flex items-center gap-1.5 rounded-xl px-2 py-1.5 transition sm:px-2.5 ${activeLink ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "text-gray-200 hover:bg-white/10"}`;
             return l.external ? (
               <a key={l.href} href={l.href} className={cls}>
-                <TbExternalLink size={15} /> {l.label}
+                <TbExternalLink size={16} /> <span className="hidden sm:inline">{l.label}</span>
               </a>
             ) : (
               <Link key={l.href} href={l.href} className={cls}>
-                <TbHome size={15} /> {l.label}
+                <TbHome size={16} /> <span className="hidden sm:inline">{l.label}</span>
               </Link>
             );
           })}
           <span className="mx-1 h-5 w-px bg-white/10" />
           <button
             onClick={toggleUi}
-            className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
+            className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
             title={uiOn ? "Hide UI (H)" : "Show UI (H)"}
           >
             {uiOn ? <TbEye size={16} /> : <TbEyeOff size={16} />}
           </button>
           <button
             onClick={toggleFullscreen}
-            className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
+            className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
             title="Fullscreen (F)"
           >
             <TbMaximize size={16} />
           </button>
-          <span className="flex items-center px-2 text-gray-300" title={night ? "Night" : "Day"}>
+          <span className="flex items-center px-1.5 text-gray-300 sm:px-2" title={night ? "Night" : "Day"}>
             {night ? <TbMoon size={16} /> : <TbSun size={16} />}
           </span>
           <MusicToggle />

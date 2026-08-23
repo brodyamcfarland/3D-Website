@@ -45,7 +45,7 @@ const MusicToggle = () => {
     <button
       onClick={toggle}
       aria-label={on ? "Mute music" : "Play music"}
-      className="flex items-center rounded-xl px-2.5 py-1.5 text-gray-200 transition hover:bg-white/10"
+      className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
     >
       {on ? <TbMusic size={16} /> : <TbMusicOff size={16} />}
     </button>
