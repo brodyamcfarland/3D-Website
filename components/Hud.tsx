@@ -251,6 +251,7 @@ const ProjectCard = ({ p, big }: { p: (typeof projects)[number]; big?: boolean }
 );
 
 const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
+  const { isTouch } = useQuality();
   const featured = projects.filter((p) => p.featured);
   const older = projects.filter((p) => !p.featured);
   return (
@@ -262,9 +263,11 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
           </h2>
           <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10">
             <TbX size={18} /> Close{" "}
-            <span className="hidden md:inline">
-              <Key>E</Key>
-            </span>
+            {!isTouch && (
+              <span className="hidden md:inline">
+                <Key>E</Key>
+              </span>
+            )}
           </button>
         </div>
         <div className="px-4 pb-4 md:px-5 md:pb-5">

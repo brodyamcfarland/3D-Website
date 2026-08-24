@@ -598,7 +598,7 @@ const Player = ({ setLoading }: Props) => {
         .clone()
         .add(tmpDir.multiplyScalar(10))
         .add(new Vector3(0, 3.2, 0));
-      setPrompt("send Brody an email · hold click to throw", above);
+      setPrompt(q.isTouch ? "send Brody an email · hold the ball button to throw" : "send Brody an email · hold click to throw", above);
     } else if (holdingCan) {
       leftHandWorld(tmpHand);
       setPrompt(player.held === "beer" ? "drink the beer" : "drink the spicy water", tmpHand.clone().add(new Vector3(0, 4, 0)));

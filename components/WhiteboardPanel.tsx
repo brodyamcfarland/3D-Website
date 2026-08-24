@@ -18,6 +18,7 @@ import {
   useTool,
 } from "../lib/whiteboard";
 import { fetchNames, getKnownName } from "../lib/profile";
+import { useQuality } from "../lib/quality";
 import { BOARD_H, BOARD_W, ERASER, ERASER_SIZES, MARKER_SIZES, MARKERS, Stroke } from "../lib/whiteboardShared";
 
 const pct = (v: number, total: number) => `${(v / total) * 100}%`;
@@ -27,6 +28,7 @@ const WhiteboardPanel = ({ onClose }: { onClose: () => void }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingId = useRef<number | null>(null);
   const tool = useTool();
+  const { isTouch } = useQuality();
   const [hover, setHover] = useState<{ x: number; y: number; name: string } | null>(null);
   const hitCache = useRef<{ s: Stroke; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
 
@@ -102,7 +104,7 @@ const WhiteboardPanel = ({ onClose }: { onClose: () => void }) => {
           </h2>
           <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10">
             <TbX size={18} /> Close
-            <kbd className="ml-1 hidden rounded border border-white/20 bg-white/10 px-1.5 text-xs md:inline">E</kbd>
+            {!isTouch && <kbd className="ml-1 hidden rounded border border-white/20 bg-white/10 px-1.5 text-xs md:inline">E</kbd>}
           </button>
         </div>
         <div className="relative">
