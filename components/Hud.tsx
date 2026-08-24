@@ -22,6 +22,7 @@ import {
   TbHandClick,
   TbHandFinger,
   TbHome,
+  TbLock,
   TbMoon,
   TbMouse,
   TbBulb,
@@ -122,6 +123,8 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
                   {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
                 </span>
                 <span className={q.done ? "line-through" : ""}>{q.title}</span>
+                {/* gated: the quests ahead of this one haven't been done yet */}
+                {!q.done && !active && <TbLock size={13} className="ml-auto shrink-0 text-gray-400" aria-label="locked" />}
               </li>
             );
           })}

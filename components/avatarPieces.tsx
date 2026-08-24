@@ -129,7 +129,14 @@ export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap
   ) : (
     <mesh position={[0, 18, 2]}>
       <boxGeometry args={[9, 12, 3.6]} />
-      {skin.top === "hawaiian" && (hawaiianMap ?? hawaiianTex) ? <meshStandardMaterial map={hawaiianMap ?? hawaiianTex} /> : <meshStandardMaterial color={skin.topColor} />}
+      {/* keyed: R3F never sets material.needsUpdate when `map` changes, so switching tee ↔ hawaiian on one
+          reused material kept the map-less shader (a black shirt on the first pick). Distinct keys = fresh
+          material compiled with the print from the start. */}
+      {skin.top === "hawaiian" && (hawaiianMap ?? hawaiianTex) ? (
+        <meshStandardMaterial key="hawaiian" map={hawaiianMap ?? hawaiianTex} />
+      ) : (
+        <meshStandardMaterial key="plain" color={skin.topColor} />
+      )}
     </mesh>
   );
 

@@ -1,5 +1,5 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Group } from "three";
 import { AvatarSkin } from "../lib/profileShared";
 import { AvatarFigure, makeHawaiianTexture } from "./avatarPieces";
@@ -11,9 +11,11 @@ const spin = { y: 0, auto: true };
 
 const Body = ({ skin }: { skin: AvatarSkin }) => {
   const g = useRef<Group>(null);
-  // this Canvas is its own WebGL context — it needs its own copy of the hawaiian print
+  // this Canvas is its own WebGL context — it needs its own copy of the hawaiian print.
+  // Deliberately NOT disposed in an effect cleanup: StrictMode's mount→cleanup→mount cycle would
+  // dispose the very texture the material keeps using (a black shirt in the create-character
+  // modal). Nothing is leaked — unmounting this <Canvas> tears down its whole WebGL context.
   const hawaiian = useMemo(() => makeHawaiianTexture(), []);
-  useEffect(() => () => hawaiian?.dispose(), [hawaiian]);
   useFrame((_, dt) => {
     if (spin.auto) spin.y += dt * 0.9;
     if (g.current) g.current.rotation.y = spin.y;

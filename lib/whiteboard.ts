@@ -145,6 +145,8 @@ export const subscribeRepaint = (l: () => void) => {
   };
 };
 
+const BOARD_FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
+
 /** Single repaint path: background → visitor ink (clipped off the to-do list) → quests. */
 export const drawBoard = () => {
   const ctx = boardCanvas?.getContext("2d");
@@ -162,10 +164,11 @@ export const drawBoard = () => {
     ctx.restore();
   }
   // small live to-do list, upper-left
-  ctx.font = '700 26px "Comic Sans MS", "Segoe Print", cursive';
+  // system sans everywhere: the old cursive fallback turned into a script face on phones/Macs
+  ctx.font = `700 26px ${BOARD_FONT}`;
   ctx.fillStyle = "#1d4ed8";
   ctx.fillText("TO-DO:", 34, 46);
-  ctx.font = '20px "Comic Sans MS", "Segoe Print", cursive';
+  ctx.font = `600 20px ${BOARD_FONT}`;
   boardQuests.forEach((q, i) => {
     const y = 66 + i * 32;
     ctx.strokeStyle = "#1d4ed8";

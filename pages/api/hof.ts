@@ -47,7 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!profile) return res.status(403).json({ error: "no character" });
       const entry: HofEntry = { clientId, name: profile.name, skin: profile.skin, at: Date.now() };
       await db.hset(HOF, { [clientId]: JSON.stringify(entry) });
-      return res.status(200).json({ ok: true });
+      // hand the entry back so the inductee's client can show it without waiting out the CDN TTL
+      return res.status(200).json({ ok: true, entry });
     }
 
     if (req.method === "DELETE") {

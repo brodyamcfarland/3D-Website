@@ -550,7 +550,7 @@ const useLingering = (on: boolean, ms = 1300) => {
   return shown || on;
 };
 
-/** `fake` renders a cheap glossy stand-in instead of a real reflection pass (low tier's sliding doors). */
+/** `fake` renders a cheap glossy stand-in instead of a real reflection pass (only during the disco). */
 const MirrorPanel = ({ res, fake }: { res: number; fake?: boolean }) =>
   fake ? (
     <mesh>
@@ -930,11 +930,11 @@ const Closet = () => {
       </group>
       {/* sliding doors on the front track */}
       <group ref={leftRef} position={[PANEL_W, 0, DOOR_Z]}>
-        <MirrorPanel res={Math.max(128, q.mirrorRes / 2)} fake={!q.reflections || disco} />
+        <MirrorPanel res={Math.max(256, q.mirrorRes / 2)} fake={disco} />
         <PanelFrame />
       </group>
       <group ref={rightRef} position={[-PANEL_W, 0, DOOR_Z]}>
-        <MirrorPanel res={Math.max(128, q.mirrorRes / 2)} fake={!q.reflections || disco} />
+        <MirrorPanel res={Math.max(256, q.mirrorRes / 2)} fake={disco} />
         <PanelFrame />
       </group>
     </group>

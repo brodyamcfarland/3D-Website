@@ -16,11 +16,26 @@ const subscribe = (l: () => void) => {
   };
 };
 
+/** GET /api/hof is CDN-cached (s-maxage + stale-while-revalidate ≈ 90s) for everyone else, so a
+ *  freshly inducted device remembers its induction time and asks for `?fresh=<at>` for a couple of
+ *  minutes: a URL the CDN has never seen goes to origin (and is then cached itself — reloads stay
+ *  cheap). Older inductions ride the shared cache like any other visitor. */
+const FRESH_KEY = "wb:hof-at";
+const FRESH_WINDOW = 2 * 60_000;
+const freshParam = () => {
+  try {
+    const at = Number(localStorage.getItem(FRESH_KEY));
+    return at && Date.now() - at < FRESH_WINDOW ? `?fresh=${at}` : "";
+  } catch {
+    return "";
+  }
+};
+
 export const loadHof = async (force = false) => {
   if (loaded && !force) return;
   loaded = true;
   try {
-    const res = await fetch("/api/hof", { cache: "no-store" });
+    const res = await fetch(`/api/hof${freshParam()}`, { cache: "no-store" });
     if (!res.ok) return;
     const data = (await res.json()) as { entries: HofEntry[] };
     // skip entries whose outfit no longer matches the schema (old inductions after a redesign)
@@ -40,10 +55,19 @@ export const claimHallOfFame = async () => {
       body: JSON.stringify({ clientId: getClientId() }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { already?: boolean };
+      const data = (await res.json()) as { already?: boolean; entry?: HofEntry };
       if (!data.already) {
         // freshly enshrined → the HUD shows the banner (repeat visits skip it)
         inducted = true;
+        // the trophy appears in the stands right now, straight from the POST response
+        if (data.entry && validSkin(data.entry.skin) && !entries.some((e) => e.clientId === data.entry!.clientId)) {
+          entries = [...entries, data.entry];
+        }
+        try {
+          localStorage.setItem(FRESH_KEY, String(data.entry?.at ?? Date.now()));
+        } catch {
+          /* private mode — the in-memory merge above still covers this visit */
+        }
         emit();
       }
       void loadHof(true);
