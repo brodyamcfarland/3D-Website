@@ -537,7 +537,7 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
   const shownStroke = useRef<string | null>(null);
   const lastHit = useRef(0);
   const get = useThree((s) => s.get);
-  const cache = useRef<{ s: Stroke; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
+  const cache = useRef<{ s: Stroke; top: number; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
   const latest = useRef(new Map<string, string>()); // clientId → their newest stroke id
   useEffect(() => {
     const rebuild = () => {
@@ -556,7 +556,7 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
             maxY = Math.max(maxY, s.points[i + 1]);
           }
           const pad = s.size / 2 + 8;
-          return { s, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+          return { s, top: minY - s.size / 2, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
         });
     };
     rebuild();
@@ -595,7 +595,8 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
       lastHit.current = clock.elapsedTime;
       // hover centred on the drawing, just above its highest point
       const lx = Math.max(-25, Math.min(25, (0.5 - (hit.minX + hit.maxX) / 2 / BOARD_W) * WB_W));
-      const ly = Math.min(16, (0.5 - hit.minY / BOARD_H) * WB_H - 0.7);
+      // feet exactly on the drawing's highest ink point
+      const ly = Math.min(15, (0.5 - hit.top / BOARD_H) * WB_H);
       g.current.position.set(lx, ly + Math.sin(clock.elapsedTime * 1.8) * 0.12, -1.6);
       g.current.visible = true;
       if (shownStroke.current !== hit.s.id) {
@@ -613,14 +614,14 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
     <group ref={g} visible={false}>
       {artist && skin && (
         <>
-          <group scale={0.05}>
-            <AvatarFigure skin={skin} detail="low" />
+          <group scale={0.1}>
+            <AvatarFigure skin={skin} />
           </group>
-          <group position={[0, 32.5 * 0.05 + 0.55, 0]} rotation={[0, Math.PI, 0]}>
+          <group position={[0, 32.5 * 0.1 + 0.8, 0]} rotation={[0, Math.PI, 0]}>
             <NamePlate
               text={getKnownName(artist.id) ?? "…"}
               sub={artist.at ? new Date(artist.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : undefined}
-              width={2.2}
+              width={3.2}
             />
           </group>
         </>

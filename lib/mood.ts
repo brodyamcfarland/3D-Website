@@ -25,10 +25,10 @@ export interface MoodSpec {
 
 export const MOODS: MoodSpec[] = [
   { key: "normal", name: "normal", button: "#8d8d94", light: "#ffe0b8", emissive: "#ffe7bd", ambient: "#ffe9c9", dim: 1 },
-  { key: "red", name: "red", button: "#e11d24", light: "#ff2020", emissive: "#ff3838", ambient: "#5a0c0c", dim: 0.37 },
-  { key: "blue", name: "blue", button: "#2563eb", light: "#2f6fff", emissive: "#4d8dff", ambient: "#0c1a5a", dim: 0.37 },
-  { key: "purple", name: "purple", button: "#8b3fd9", light: "#a04dff", emissive: "#b266ff", ambient: "#2a0c50", dim: 0.37 },
-  { key: "orange", name: "orange", button: "#d9480f", light: "#ff5a00", emissive: "#ff7a1a", ambient: "#4a1600", dim: 0.41 },
+  { key: "red", name: "red", button: "#e11d24", light: "#ff2020", emissive: "#ff3838", ambient: "#5a0c0c", dim: 0.44 },
+  { key: "blue", name: "blue", button: "#2563eb", light: "#2f6fff", emissive: "#4d8dff", ambient: "#0c1a5a", dim: 0.44 },
+  { key: "purple", name: "purple", button: "#8b3fd9", light: "#a04dff", emissive: "#b266ff", ambient: "#2a0c50", dim: 0.44 },
+  { key: "orange", name: "orange", button: "#d9480f", light: "#ff5a00", emissive: "#ff7a1a", ambient: "#4a1600", dim: 0.49 },
 ];
 
 const state = { mood: "normal" as Mood };

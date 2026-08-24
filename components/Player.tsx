@@ -695,6 +695,7 @@ const Player = ({ setLoading }: Props) => {
         scored.current = true;
         completeQuest("basket");
         recordBasket(); // every made basket counts toward the leaderboard
+        playSfx("cheer"); // the invisible crowd goes wild
       }
       lastBallY.current = bp.y;
       // if it ever leaves the room, put it back by the door

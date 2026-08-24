@@ -270,12 +270,31 @@ export const AvatarFigure = ({
         <boxGeometry args={[9, 12, 3.6]} />
         <meshStandardMaterial color={skin.top === "hawaiian" ? "#d1495b" : skin.top === "bikini" ? skin.tone : skin.topColor} />
       </mesh>
+      {skin.top === "bikini" && (
+        <mesh position={[0, 21, 2]}>
+          <boxGeometry args={[9.2, 2.4, 3.8]} />
+          <meshStandardMaterial color={skin.topColor} />
+        </mesh>
+      )}
       {[-2.4, 2.4].map((x) => (
         <group key={x} position={[x, 12, 2]} rotation={seated ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
-          <mesh position={[0, -6, 0]}>
-            <boxGeometry args={[4, 12, 4]} />
-            <meshStandardMaterial color={skin.legs === "bikini" ? skin.tone : skin.legsColor} />
-          </mesh>
+          {skin.legs === "shorts" || skin.legs === "bikini" ? (
+            <>
+              <mesh position={[0, skin.legs === "bikini" ? -1.2 : -2.2, 0]}>
+                <boxGeometry args={[4.1, skin.legs === "bikini" ? 2.4 : 4.4, 4.1]} />
+                <meshStandardMaterial color={skin.legsColor} />
+              </mesh>
+              <mesh position={[0, -8, 0]}>
+                <boxGeometry args={[3.4, 8, 3.4]} />
+                <meshStandardMaterial color={skin.tone} />
+              </mesh>
+            </>
+          ) : (
+            <mesh position={[0, -6, 0]}>
+              <boxGeometry args={[4, 12, 4]} />
+              <meshStandardMaterial color={skin.legsColor} />
+            </mesh>
+          )}
         </group>
       ))}
       {[-6.6, 6.6].map((x) => (

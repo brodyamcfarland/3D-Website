@@ -12,3 +12,4 @@
 - trapdoor.mp3 — https://freesound.org/people/krnash/sounds/389811/ (CC0)
 - bounce.mp3 — https://freesound.org/people/Blankened/sounds/505628/ (CC0)
 - easy.mp3 — placeholder generated with Windows speech synthesis ("That was easy!"); replace with your own clip
+- cheer.mp3 — https://freesound.org/people/FoolBoyMedia/sounds/397434/ (CC0)

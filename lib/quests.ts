@@ -21,23 +21,24 @@ let quests: Quest[] = [
   { id: "sleep", title: "Go to sleep", done: false },
   { id: "fan", title: "Pull the fan chain", done: false },
 ];
+const INITIAL_QUESTS = quests; // pristine list — the SSR/hydration snapshot (before localStorage hydration mutates `quests`)
 
 // progress persists per-device, so a returning visitor (hall-of-famer or mid-run) picks up
-// exactly where they left off — everything they unlocked stays unlocked
+// exactly where they left off — everything they unlocked stays unlocked.
+// Hydration safety comes from useQuests' server snapshot (the pristine list below), so this
+// can run synchronously at module load.
 const QKEY = "quests:done";
 if (typeof window !== "undefined") {
-  // hydrate a tick after mount so the server HTML and first client paint match
-  setTimeout(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(QKEY) ?? "[]") as unknown;
-      if (Array.isArray(saved) && saved.length) {
-        quests = quests.map((q) => (saved.includes(q.id) ? { ...q, done: true } : q));
-        listeners.forEach((l) => l());
-      }
-    } catch {
-      /* fresh start */
+  try {
+    const saved = JSON.parse(localStorage.getItem(QKEY) ?? "[]") as unknown;
+    if (Array.isArray(saved) && saved.length) {
+      quests = quests.map((q) => (saved.includes(q.id) ? { ...q, done: true } : q));
+      // a finished run re-claims its Hall of Fame spot (idempotent — recreates it after a DB wipe)
+      if (quests.every((q) => q.done)) void claimHallOfFame();
     }
-  }, 0);
+  } catch {
+    /* fresh start */
+  }
 }
 const persist = () => {
   try {
@@ -87,4 +88,4 @@ const subscribe = (l: () => void) => {
 };
 const get = () => quests;
 
-export const useQuests = () => useSyncExternalStore(subscribe, get, get);
+export const useQuests = () => useSyncExternalStore(subscribe, get, () => INITIAL_QUESTS);

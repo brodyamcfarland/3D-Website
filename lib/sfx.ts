@@ -17,6 +17,7 @@ const DEFAULT_VOLUME: Record<string, number> = {
   trapdoor: 0.55,
   bounce: 0.5,
   easy: 0.8,
+  cheer: 0.5,
   click: 0.5,
 };
 
@@ -55,7 +56,7 @@ export const stopLoop = (name: string) => {
 
 /** Names served from downloaded CC0 recordings (public/sfx/*.mp3, see CREDITS.md).
  *  Everything else (e.g. the seamless marker loop) uses the generated WAVs. */
-const MP3 = new Set(["step1", "step2", "purr", "throw", "fart", "drink", "desk", "slide", "fridge", "chain", "trapdoor", "bounce", "easy", "marker"]);
+const MP3 = new Set(["step1", "step2", "purr", "throw", "fart", "drink", "desk", "slide", "fridge", "chain", "trapdoor", "bounce", "easy", "marker", "cheer"]);
 
 /** Recordings are often longer than the action — cut with a quick fade after this many ms. */
 const CUT_MS: Record<string, number> = {
@@ -71,6 +72,7 @@ const CUT_MS: Record<string, number> = {
   chain: 1000,
   trapdoor: 1500,
   bounce: 450,
+  cheer: 2800,
 };
 
 const cache = new Map<string, Howl>();

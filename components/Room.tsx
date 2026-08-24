@@ -1,8 +1,8 @@
 import { useBox, usePlane } from "@react-three/cannon";
 import { MeshReflectorMaterial, RoundedBox, useGLTF, useTexture } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CanvasTexture, Group, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, Vector3 } from "three";
+import { CanvasTexture, Group, Mesh, MeshStandardMaterial, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from "three";
 import { playerPos } from "../lib/input";
 import { registerInteractable } from "../lib/interact";
 import { getViewing, player, startAction } from "../lib/player";
@@ -714,15 +714,35 @@ const HofPlaque = () => {
 /** Hall of Fame: everyone who finished all the quests, as trophies on golden pedestals —
  *  six per tier, filling the black stadium steps from the front. Name floats above each. */
 const HOF_SCALE = 0.2;
+const hofRay = new Vector2(0, 0);
+
 const HallOfFame = () => {
   const inductees = useHof();
   const g = useRef<Group>(null);
+  const [aimed, setAimed] = useState<string | null>(null);
+  const aimedRef = useRef<string | null>(null);
+  const get = useThree((s) => s.get);
   useEffect(() => {
     void loadHof();
   }, []);
   useFrame(() => {
+    if (!g.current) return;
     // the whole trophy crowd disappears when the player is nowhere near the closet
-    if (g.current) g.current.visible = Math.hypot(playerPos.x - HALF, playerPos.z) < 140;
+    const near = Math.hypot(playerPos.x - HALF, playerPos.z) < 140;
+    g.current.visible = near;
+    // the name plate belongs to whichever trophy the crosshair is directly on
+    let id: string | null = null;
+    if (near) {
+      const { raycaster, camera } = get();
+      raycaster.setFromCamera(hofRay, camera);
+      let o: Object3D | null = raycaster.intersectObject(g.current, true)[0]?.object ?? null;
+      while (o && !o.name.startsWith("hof:")) o = o.parent;
+      if (o) id = o.name.slice(4);
+    }
+    if (id !== aimedRef.current) {
+      aimedRef.current = id;
+      setAimed(id);
+    }
   });
   return (
     <group ref={g}>
@@ -733,20 +753,20 @@ const HallOfFame = () => {
         const y = -CLOSET_H / 2 + TIER_RISE / 2 + row * TIER_RISE + TIER_RISE / 2 + 0.12; // on the step tread
         const z = CLOSET_D - 2.2 - row * TIER_PITCH;
         return (
-          <group key={e.clientId} position={[x, y, z]}>
+          <group key={e.clientId} name={`hof:${e.clientId}`} position={[x, y, z]}>
             {/* golden pedestal */}
             <mesh position={[0, 0.25, 0]}>
               <cylinderGeometry args={[1.5, 1.8, 0.5, 16]} />
               <meshStandardMaterial color="#d4af37" metalness={0.7} roughness={0.3} />
             </mesh>
-            {/* the character, facing the opening — simplified beyond the fourth tier */}
+            {/* the character, exactly as they dressed it — full detail, same as the whiteboard cards */}
             <group position={[0, 0.5, 0]} scale={HOF_SCALE} rotation={[0, Math.PI, 0]}>
-              <AvatarFigure skin={e.skin} detail="low" />
+              <AvatarFigure skin={e.skin} />
             </group>
-            {/* names only where they're actually readable (front six tiers) */}
-            {row < 6 && (
-              <group position={[0, 0.5 + 32.5 * HOF_SCALE + 1.2, 0]}>
-                <NamePlate text={e.name} sub={new Date(e.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} width={4.4} />
+            {/* one big name plate, only on the trophy you're looking at */}
+            {aimed === e.clientId && (
+              <group position={[0, 0.5 + 32.5 * HOF_SCALE + 2, 0]}>
+                <NamePlate text={e.name} sub={new Date(e.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} width={8} />
               </group>
             )}
           </group>

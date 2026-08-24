@@ -40,8 +40,12 @@ export const claimHallOfFame = async () => {
       body: JSON.stringify({ clientId: getClientId() }),
     });
     if (res.ok) {
-      inducted = true;
-      emit();
+      const data = (await res.json()) as { already?: boolean };
+      if (!data.already) {
+        // freshly enshrined → the HUD shows the banner (repeat visits skip it)
+        inducted = true;
+        emit();
+      }
       void loadHof(true);
     }
   } catch {
