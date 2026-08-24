@@ -9,8 +9,8 @@ const PromptLabel = () => {
   const { isTouch } = useQuality();
   if (!prompt) return null;
   return (
-    <Html position={prompt.anchor} center zIndexRange={[5, 0]} style={{ pointerEvents: "none", whiteSpace: "nowrap" }}>
-      <div className="rounded-xl border border-[#4ec2e2]/50 bg-black/75 px-3 py-1.5 text-sm tracking-wide text-white backdrop-blur-md md:text-base">
+    <Html position={prompt.anchor} center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
+      <div className="w-max max-w-[13rem] rounded-xl border border-[#4ec2e2]/50 bg-black/75 px-3 py-1.5 text-center text-sm tracking-wide text-white backdrop-blur-md md:max-w-none md:whitespace-nowrap md:text-base">
         {isTouch ? (
           <>
             Tap{" "}
