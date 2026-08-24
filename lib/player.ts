@@ -11,6 +11,8 @@ export const player = {
   actionT: 0,
   /** sitting at the desk driving the on-screen cursor */
   deskMode: false,
+  /** false until the character screen is dismissed — movement and game keys stay off */
+  started: false,
   /** phone: on its stand, in the hand, or lying loose after a throw */
   phoneState: "stand" as "stand" | "held" | "loose",
   /** set by the Phone component: launch the phone from start with velocity vel */
@@ -33,10 +35,11 @@ export interface ViewTarget {
   /** what it looks at */
   look: Vector3;
 }
-let viewing: null | "laptop" = null;
+export type Viewing = null | "laptop" | "whiteboard";
+let viewing: Viewing = null;
 export let viewTarget: ViewTarget | null = null;
 const viewListeners = new Set<() => void>();
-export const setViewing = (v: null | "laptop", target?: ViewTarget) => {
+export const setViewing = (v: Viewing, target?: ViewTarget) => {
   viewing = v;
   viewTarget = v ? (target ?? viewTarget) : null;
   // show the real cursor while a panel is open; grab the mouse again when it closes

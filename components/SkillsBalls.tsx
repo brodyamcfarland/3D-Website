@@ -2,9 +2,10 @@ import { useSphere } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
 import { Mesh } from "three";
 import { skills, type Skill } from "../lib/portfolio";
+import { playBounce } from "../lib/sfx";
 import { useQuality } from "../lib/quality";
 
-const R = 6;
+const R = 2;
 
 // warm the cache so dropping the balls does not suspend the scene
 skills.forEach((s) => useTexture.preload(s.texture));
@@ -17,6 +18,7 @@ const SkillBall = ({ skill, position }: { skill: Skill; position: [number, numbe
     position,
     angularDamping: 0.4,
     linearDamping: 0.1,
+    onCollide: (e) => playBounce(e.contact.impactVelocity, 1.9, 0.08), // tiny ball: higher pitch, whisper volume
   }));
   const map = useTexture(skill.texture);
   return (

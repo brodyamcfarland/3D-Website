@@ -41,52 +41,6 @@ export const projects: Project[] = [
     href: "https://www.breatheops.com/",
     texture: "/textures/projects/breatheops.jpg",
   },
-  {
-    id: "get",
-    title: "GET",
-    blurb: "Amazon-style storefront with search, cart and checkout flows. Cart and order history persist client-side — no backend required.",
-    stack: ["Next.js", "Tailwind", "TypeScript", "Redux", "Firebase"],
-    href: "https://shopping-sepia-seven.vercel.app/",
-    github: "https://github.com/brodyamcfarland/shopping-web-app",
-    texture: "/textures/projects/get.jpg",
-  },
-  {
-    id: "coincamp",
-    title: "Coin Camp",
-    blurb: "Kickstarter-style crowdfunding where campaigns and pledges live on-chain, built on the Polygon Mumbai testnet with smart-contract wallet auth.",
-    stack: ["Next.js", "TypeScript", "Tailwind", "Thirdweb"],
-    href: "https://coin-camp-jade.vercel.app/",
-    github: "https://github.com/brodyamcfarland/CoinCamp",
-    texture: "/textures/projects/coincamp.jpg",
-  },
-  {
-    id: "siphon",
-    title: "Siphon",
-    blurb: "Paste a URL, get clean JSON back. A lightweight scraping tool that extracts page text and structure for quick data pulls.",
-    stack: ["Next.js", "Tailwind", "Cheerio", "TypeScript"],
-    href: "https://siphon-chi.vercel.app/",
-    github: "https://github.com/brodyamcfarland/Siphon",
-    texture: "/textures/projects/siphon.jpg",
-  },
-  {
-    id: "shipped",
-    title: "Shipped",
-    blurb: "Full e-commerce flow end to end: product catalog, authenticated accounts, Redux cart and live Stripe checkout with order history in Firebase.",
-    stack: ["Next.js", "TypeScript", "Tailwind", "NextAuth", "Stripe", "Redux", "Firebase"],
-    href: "https://shipped.vercel.app/",
-    github: "https://github.com/brodyamcfarland/shipped",
-    texture: "/textures/projects/shipped.jpg",
-  },
-  {
-    id: "connected",
-    title: "Connected",
-    blurb:
-      "A social app with no passwords: log in by minting a non-transferable (soulbound) NFT; the site authenticates you whenever that token is in your wallet.",
-    stack: ["React", "TypeScript", "Tailwind", "Ethers.js", "Solidity", "Firebase"],
-    href: "https://brodyamcfarland.github.io/c0nn3ct3d/",
-    github: "https://github.com/brodyamcfarland/c0nn3ct3d",
-    texture: "/textures/projects/connected.jpg",
-  },
 ];
 
 export interface Skill {
@@ -152,7 +106,7 @@ export const EMAIL_HREF = `mailto:${profile.email}?subject=${encodeURIComponent(
 /** Every cannon body name the ball can hit → where it goes. */
 export const targets: Record<string, string> = {
   phone: EMAIL_HREF,
-  portfolio_door: PORTFOLIO_URL,
+  // the door is deliberately NOT here — leaving is E-at-the-door (Door.tsx), not a ball throw
   ...Object.fromEntries(contacts.map((c) => [c.id, c.href])),
 };
 

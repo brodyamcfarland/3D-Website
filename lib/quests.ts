@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
+import { claimHallOfFame } from "./hof";
+import { bump } from "./stats";
 
-export type QuestId = "drink" | "pet" | "fan" | "basket" | "sleep" | "desk";
+export type QuestId = "vibe" | "drink" | "pet" | "draw" | "basket" | "desk" | "hof" | "sleep" | "fan";
 
 export interface Quest {
   id: QuestId;
@@ -9,24 +11,73 @@ export interface Quest {
 }
 
 let quests: Quest[] = [
-  { id: "drink", title: "Grab a drink", done: false },
+  { id: "vibe", title: "Set the vibe", done: false },
+  { id: "drink", title: "Grab and Drink Bev", done: false },
   { id: "pet", title: "Pet Aria", done: false },
-  { id: "fan", title: "Turn off the fan", done: false },
+  { id: "draw", title: "Draw on the whiteboard", done: false },
   { id: "basket", title: "Make a basket", done: false },
+  { id: "desk", title: "Raise the standing desk", done: false },
+  { id: "hof", title: "Check the Hall of Fame", done: false },
   { id: "sleep", title: "Go to sleep", done: false },
-  { id: "desk", title: "Lift the standing desk", done: false },
+  { id: "fan", title: "Pull the fan chain", done: false },
 ];
+
+// progress persists per-device, so a returning visitor (hall-of-famer or mid-run) picks up
+// exactly where they left off — everything they unlocked stays unlocked
+const QKEY = "quests:done";
+if (typeof window !== "undefined") {
+  // hydrate a tick after mount so the server HTML and first client paint match
+  setTimeout(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(QKEY) ?? "[]") as unknown;
+      if (Array.isArray(saved) && saved.length) {
+        quests = quests.map((q) => (saved.includes(q.id) ? { ...q, done: true } : q));
+        listeners.forEach((l) => l());
+      }
+    } catch {
+      /* fresh start */
+    }
+  }, 0);
+}
+const persist = () => {
+  try {
+    localStorage.setItem(QKEY, JSON.stringify(quests.filter((q) => q.done).map((q) => q.id)));
+  } catch {
+    /* private mode — progress lasts this visit only */
+  }
+};
 
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/** Quests tied to always-available items (basketball, standing desk): required for the Hall of
+ *  Fame, but completable in any order. Everything else completes strictly in list order. */
+const FREE_QUESTS: QuestId[] = ["basket", "desk"];
+const priorOrderedDone = (idx: number) => quests.slice(0, idx).every((q) => q.done || FREE_QUESTS.includes(q.id));
+
 export const completeQuest = (id: QuestId) => {
-  if (quests.find((q) => q.id === id)?.done) return;
+  const idx = quests.findIndex((q) => q.id === id);
+  if (idx < 0 || quests[idx].done) return;
+  // ordered quests only check once everything before them (ignoring free quests) is done
+  if (!FREE_QUESTS.includes(id) && !priorOrderedDone(idx)) return;
   quests = quests.map((q) => (q.id === id ? { ...q, done: true } : q));
   emit();
+  persist();
+  bump("quests");
+  bump(`quest:${id}`);
+  // all quests in one visit → into the Hall of Fame (the server snapshots the character)
+  if (quests.every((q) => q.done)) void claimHallOfFame();
 };
 
 export const isQuestDone = (id: QuestId) => !!quests.find((q) => q.id === id)?.done;
+
+/** true when this quest's interaction should be offered: it's done, or it's the current one in order.
+ *  Future quests stay hidden so the room unlocks sequentially (easter eggs bypass this). */
+export const questAvailable = (id: QuestId) => {
+  const idx = quests.findIndex((q) => q.id === id);
+  if (idx < 0) return false;
+  return FREE_QUESTS.includes(id) || quests[idx].done || priorOrderedDone(idx);
+};
 
 const subscribe = (l: () => void) => {
   listeners.add(l);

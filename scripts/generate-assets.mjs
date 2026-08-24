@@ -8,17 +8,34 @@ import { mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const PUB = "public";
-const out = (p) => { const d = join(PUB, p); mkdirSync(d, { recursive: true }); return d; };
+const out = (p) => {
+  const d = join(PUB, p);
+  mkdirSync(d, { recursive: true });
+  return d;
+};
 
 // ---------- 1. Ball PBR textures ----------
 const SRC = "assets-src";
-const pbr = [["slab_tiles_diff_4k.jpg", "diff"], ["slab_tiles_nor_gl_4k.jpg", "nor"], ["slab_tiles_arm_4k.jpg", "arm"]];
+const pbr = [
+  ["slab_tiles_diff_4k.jpg", "diff"],
+  ["slab_tiles_nor_gl_4k.jpg", "nor"],
+  ["slab_tiles_arm_4k.jpg", "arm"],
+];
 const ballDir = out("textures/ball");
 for (const [file, name] of pbr) {
   const src = join(SRC, file);
-  if (!existsSync(src)) { console.warn("missing", src); continue; }
-  for (const [size, tag] of [[1024, "1k"], [2048, "2k"]]) {
-    await sharp(src).resize(size, size).jpeg({ quality: 78, mozjpeg: true }).toFile(join(ballDir, `${name}_${tag}.jpg`));
+  if (!existsSync(src)) {
+    console.warn("missing", src);
+    continue;
+  }
+  for (const [size, tag] of [
+    [1024, "1k"],
+    [2048, "2k"],
+  ]) {
+    await sharp(src)
+      .resize(size, size)
+      .jpeg({ quality: 78, mozjpeg: true })
+      .toFile(join(ballDir, `${name}_${tag}.jpg`));
   }
 }
 
@@ -27,12 +44,16 @@ const logo = async (icon, file, { bg = "#0f172a", fg } = {}) => {
   const color = fg ?? `#${icon.hex}`;
   // dark hex logos get a light foreground so they read on the dark disc
   const lum = parseInt(icon.hex, 16);
-  const r = (lum >> 16) & 255, g = (lum >> 8) & 255, b = lum & 255;
+  const r = (lum >> 16) & 255,
+    g = (lum >> 8) & 255,
+    b = lum & 255;
   const bright = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   const fill = fg ?? (bright < 60 ? "#e2e8f0" : color);
   // Equirect layout: the logo is repeated twice around the sphere so it is visible from most angles.
   // simple-icons paths are on a 24x24 grid; render each at LOGO px, centred in a 512x512 tile.
-  const LOGO = 240, pad = (512 - LOGO) / 2, s = LOGO / 24;
+  const LOGO = 240,
+    pad = (512 - LOGO) / 2,
+    s = LOGO / 24;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512">
     <rect width="1024" height="512" fill="${bg}"/>
     ${[0, 512].map((x) => `<g transform="translate(${x + pad} ${pad}) scale(${s})"><path fill="${fill}" d="${icon.path}"/></g>`).join("")}
@@ -42,11 +63,26 @@ const logo = async (icon, file, { bg = "#0f172a", fg } = {}) => {
 
 const skillsDir = out("textures/skills");
 const skills = {
-  nextjs: icons.siNextdotjs, react: icons.siReact, typescript: icons.siTypescript, javascript: icons.siJavascript,
-  tailwind: icons.siTailwindcss, threejs: icons.siThreedotjs, node: icons.siNodedotjs, express: icons.siExpress,
-  postgres: icons.siPostgresql, mongodb: icons.siMongodb, firebase: icons.siFirebase, supabase: icons.siSupabase,
-  sqlite: icons.siSqlite, git: icons.siGit, prisma: icons.siPrisma, solidity: icons.siSolidity, ethereum: icons.siEthereum,
-  redux: icons.siRedux, socketio: icons.siSocketdotio, thirdweb: icons.siThirdweb,
+  nextjs: icons.siNextdotjs,
+  react: icons.siReact,
+  typescript: icons.siTypescript,
+  javascript: icons.siJavascript,
+  tailwind: icons.siTailwindcss,
+  threejs: icons.siThreedotjs,
+  node: icons.siNodedotjs,
+  express: icons.siExpress,
+  postgres: icons.siPostgresql,
+  mongodb: icons.siMongodb,
+  firebase: icons.siFirebase,
+  supabase: icons.siSupabase,
+  sqlite: icons.siSqlite,
+  git: icons.siGit,
+  prisma: icons.siPrisma,
+  solidity: icons.siSolidity,
+  ethereum: icons.siEthereum,
+  redux: icons.siRedux,
+  socketio: icons.siSocketdotio,
+  thirdweb: icons.siThirdweb,
 };
 for (const [name, icon] of Object.entries(skills)) await logo(icon, join(skillsDir, `${name}.png`));
 
@@ -57,26 +93,36 @@ await logo(icons.siGmail, join(contactDir, "email.png"));
 // simple-icons no longer ships LinkedIn; resize the existing asset onto the same layout
 if (existsSync(join(SRC, "linkedin.png"))) {
   // The source has a grey backdrop; crop to the round "in" badge (measured bounds) and mask it to a circle.
-  const LOGO = 260, pad = (512 - LOGO) / 2;
+  const LOGO = 260,
+    pad = (512 - LOGO) / 2;
   const mask = Buffer.from(`<svg width="${LOGO}" height="${LOGO}"><circle cx="${LOGO / 2}" cy="${LOGO / 2}" r="${LOGO / 2 - 1}" fill="#fff"/></svg>`);
   const badge = await sharp(join(SRC, "linkedin.png"))
     .extract({ left: 1201, top: 733, width: 815, height: 805 })
     .resize(LOGO, LOGO)
     .composite([{ input: mask, blend: "dest-in" }])
-    .png().toBuffer();
+    .png()
+    .toBuffer();
   await sharp({ create: { width: 1024, height: 512, channels: 4, background: "#0f172a" } })
-    .composite([{ input: badge, left: pad, top: pad }, { input: badge, left: 512 + pad, top: pad }])
-    .png().toFile(join(contactDir, "linkedin.png"));
+    .composite([
+      { input: badge, left: pad, top: pad },
+      { input: badge, left: 512 + pad, top: pad },
+    ])
+    .png()
+    .toFile(join(contactDir, "linkedin.png"));
 }
 
 // ---------- 3. Project cards (512 x 768 portrait) ----------
 const projDir = out("textures/projects");
-const W = 512, H = 768;
-const screenshots = { starscript: "starscript.png", breatheops: "breatheops.png", get: "get.png", coincamp: "coincamp.png", siphon: "siphon.png", shipped: "shipped.png", connected: "connected.png" };
+const W = 512,
+  H = 768;
+const screenshots = { starscript: "starscript.png", breatheops: "breatheops.png" };
 for (const [name, file] of Object.entries(screenshots)) {
   const src = join(SRC, "project_screenshots", file);
   if (!existsSync(src)) continue;
-  await sharp(src).resize(W, H, { fit: "cover", position: "top" }).jpeg({ quality: 82, mozjpeg: true }).toFile(join(projDir, `${name}.jpg`));
+  await sharp(src)
+    .resize(W, H, { fit: "cover", position: "top" })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toFile(join(projDir, `${name}.jpg`));
 }
 const titleCard = async (name, title, subtitle, accent) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
@@ -86,20 +132,29 @@ const titleCard = async (name, title, subtitle, accent) => {
     <text x="${W / 2}" y="${H / 2 - 20}" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="700" fill="#ffffff" text-anchor="middle">${title}</text>
     <text x="${W / 2}" y="${H / 2 + 40}" font-family="Arial, Helvetica, sans-serif" font-size="26" fill="#cbd5e1" text-anchor="middle">${subtitle}</text>
   </svg>`;
-  await sharp(Buffer.from(svg)).jpeg({ quality: 85, mozjpeg: true }).toFile(join(projDir, `${name}.jpg`));
+  await sharp(Buffer.from(svg))
+    .jpeg({ quality: 85, mozjpeg: true })
+    .toFile(join(projDir, `${name}.jpg`));
 };
 
 // hero avatar for the HUD
-if (existsSync(join(SRC, "hero.png"))) await sharp(join(SRC, "hero.png")).resize(256, 256).png({ compressionLevel: 9 }).toFile(join(out("textures/ui"), "hero.png"));
+if (existsSync(join(SRC, "hero.png")))
+  await sharp(join(SRC, "hero.png"))
+    .resize(256, 256)
+    .png({ compressionLevel: 9 })
+    .toFile(join(out("textures/ui"), "hero.png"));
 console.log("assets generated");
 
 // ---------- 4. Hardwood floor (procedural planks) ----------
 // Deterministic pseudo-random so the texture is stable between runs.
 let seed = 7;
-const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const roomDir = out("textures/room");
 {
-  const S = 2048, rows = 10, plankH = S / rows, plankW = S / 2.5;
+  const S = 2048,
+    rows = 10,
+    plankH = S / rows,
+    plankW = S / 2.5;
   const shades = ["#8a5a34", "#9a6a3f", "#7d4f2c", "#a8774a", "#8f6038", "#74492a", "#a06e42"];
   let parts = "";
   for (let r = 0; r < rows; r++) {
@@ -132,10 +187,12 @@ console.log("floor generated");
 
 // ---------- 5. Outdoor backdrop seen through the windows ----------
 {
-  const W = 1536, H = 768;
+  const W = 1536,
+    H = 768;
   let trees = "";
   for (let i = 0; i < 9; i++) {
-    const x = 80 + i * 170 + (rnd() - 0.5) * 60, s = 0.8 + rnd() * 0.6;
+    const x = 80 + i * 170 + (rnd() - 0.5) * 60,
+      s = 0.8 + rnd() * 0.6;
     trees += `<g transform="translate(${x} 540) scale(${s})">
       <rect x="-8" y="-10" width="16" height="70" fill="#5a3b22"/>
       <circle cx="0" cy="-40" r="52" fill="#2f7d3a"/><circle cx="-30" cy="-20" r="40" fill="#3a9446"/><circle cx="32" cy="-18" r="42" fill="#2a6f33"/>
@@ -160,21 +217,22 @@ console.log("floor generated");
 }
 console.log("backdrop generated");
 
-
 // ---------- 6. Mini basketball texture (equirect: brown leather, pebble grain, real seam layout) ----------
 {
-  const W = 2048, H = 1024;
+  const W = 2048,
+    H = 1024;
   let dots = "";
   for (let i = 0; i < 14000; i++) {
     const dark = rnd() < 0.5;
     dots += `<circle cx="${rnd() * W}" cy="${rnd() * H}" r="${1.2 + rnd() * 2.2}" fill="${dark ? "#000" : "#fff"}" opacity="${dark ? 0.16 : 0.08}"/>`;
   }
-  const seam = "#1b100a", sw = 18;
+  const seam = "#1b100a",
+    sw = 18;
   // curved channel seams: circles on the sphere offset from the meridian → sinusoids in equirect
   const curve = (phase) => {
     let d = "";
     for (let x = 0; x <= W; x += 16) {
-      const y = H / 2 + (H * 0.27) * Math.sin((x / W) * Math.PI * 2 + phase);
+      const y = H / 2 + H * 0.27 * Math.sin((x / W) * Math.PI * 2 + phase);
       d += (x === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1) + " ";
     }
     return `<path d="${d}" stroke="${seam}" stroke-width="${sw}" fill="none" stroke-linejoin="round"/>`;
@@ -195,12 +253,14 @@ console.log("basketball generated");
 
 // ---------- 7. Night-time backdrop for the windows ----------
 {
-  const W = 1536, H = 768;
+  const W = 1536,
+    H = 768;
   let stars = "";
   for (let i = 0; i < 260; i++) stars += `<circle cx="${rnd() * W}" cy="${rnd() * 430}" r="${0.6 + rnd() * 1.6}" fill="#fff" opacity="${0.4 + rnd() * 0.6}"/>`;
   let trees = "";
   for (let i = 0; i < 9; i++) {
-    const x = 80 + i * 170 + (rnd() - 0.5) * 60, s = 0.8 + rnd() * 0.6;
+    const x = 80 + i * 170 + (rnd() - 0.5) * 60,
+      s = 0.8 + rnd() * 0.6;
     trees += `<g transform="translate(${x} 540) scale(${s})"><rect x="-8" y="-10" width="16" height="70" fill="#1a1410"/><circle cx="0" cy="-40" r="52" fill="#15301c"/><circle cx="-30" cy="-20" r="40" fill="#183a21"/><circle cx="32" cy="-18" r="42" fill="#122a18"/></g>`;
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
@@ -229,7 +289,10 @@ console.log("night backdrop generated");
   ];
   for (const [src, out, w, h] of screens) {
     const p = join(SRC, "screens", src);
-    if (!existsSync(p)) { console.warn("missing", p); continue; }
+    if (!existsSync(p)) {
+      console.warn("missing", p);
+      continue;
+    }
     await sharp(p).resize(w, h, { fit: "cover", position: "top" }).jpeg({ quality: 86, mozjpeg: true }).toFile(join(roomDir, out));
   }
 }
@@ -237,9 +300,14 @@ console.log("monitor screens generated");
 
 // ---------- 9. Laptop screen: a dark "projects" desktop with the project cards tiled ----------
 {
-  const W = 1024, H = 640;
-  const cards = ["starscript", "breatheops", "get", "coincamp", "siphon", "shipped", "connected"];
-  const cw = 118, ch = 177, gap = 20, x0 = (W - (cards.length * cw + (cards.length - 1) * gap)) / 2, y0 = 210;
+  const W = 1024,
+    H = 640;
+  const cards = ["starscript", "breatheops"];
+  const cw = 240,
+    ch = 360,
+    gap = 60,
+    x0 = (W - (cards.length * cw + (cards.length - 1) * gap)) / 2,
+    y0 = 200;
   const bg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1220"/><stop offset="1" stop-color="#13233f"/></linearGradient></defs>
     <rect width="${W}" height="${H}" fill="url(#g)"/>
@@ -266,7 +334,80 @@ console.log("laptop screen generated");
   for (const [name, file] of Object.entries(screenshots)) {
     const src = join(SRC, "project_screenshots", file);
     if (!existsSync(src)) continue;
-    await sharp(src).resize(1000, 1000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86, mozjpeg: true }).toFile(join(fullDir, `${name}.jpg`));
+    await sharp(src)
+      .resize(1000, 1000, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 86, mozjpeg: true })
+      .toFile(join(fullDir, `${name}.jpg`));
   }
 }
 console.log("full screenshots generated");
+
+// ---------- 11. Skills legend for the inside of the ceiling trapdoor ----------
+{
+  const SIZE = 1024;
+  const names = {
+    nextjs: "Next.js",
+    react: "React",
+    typescript: "TypeScript",
+    javascript: "JavaScript",
+    tailwind: "Tailwind",
+    threejs: "Three.js",
+    node: "Node.js",
+    express: "Express",
+    postgres: "PostgreSQL",
+    mongodb: "MongoDB",
+    firebase: "Firebase",
+    supabase: "Supabase",
+    sqlite: "SQLite",
+    git: "Git",
+    prisma: "Prisma",
+    solidity: "Solidity",
+    ethereum: "Ethers.js",
+    redux: "Redux",
+    socketio: "Socket.io",
+    thirdweb: "Thirdweb",
+  };
+  const ids = Object.keys(names);
+  const cols = 2,
+    rows = Math.ceil(ids.length / cols);
+  const cellW = (SIZE - 120) / cols,
+    cellH = (SIZE - 220) / rows,
+    icon = Math.min(56, cellH - 8);
+  let labels = "";
+  const tiles = [];
+  for (let i = 0; i < ids.length; i++) {
+    const c = Math.floor(i / rows),
+      r = i % rows;
+    const x = 60 + c * cellW,
+      y = 170 + r * cellH;
+    // each skill texture is 1024x512 with the logo twice; crop one logo (drawn at 136..376 of the first 512px)
+    const p = join(skillsDir, `${ids[i]}.png`);
+    if (existsSync(p))
+      tiles.push({
+        input: await sharp(p).extract({ left: 116, top: 116, width: 280, height: 280 }).resize(icon, icon).png().toBuffer(),
+        left: Math.round(x),
+        top: Math.round(y),
+      });
+    labels += `<text x="${x + icon + 18}" y="${y + icon / 2 + 10}" font-family="Arial, Helvetica, sans-serif" font-size="30" fill="#e8eef4">${names[ids[i]]}</text>`;
+  }
+  const bg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}">
+    <rect width="${SIZE}" height="${SIZE}" fill="#101418"/>
+    <rect x="14" y="14" width="${SIZE - 28}" height="${SIZE - 28}" fill="none" stroke="#4ec2e2" stroke-opacity="0.5" stroke-width="4" rx="18"/>
+    <text x="${SIZE / 2}" y="86" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700" fill="#ffffff" text-anchor="middle">Skill Balls</text>
+    <text x="${SIZE / 2}" y="128" font-family="Arial, Helvetica, sans-serif" font-size="24" fill="#4ec2e2" text-anchor="middle">every ball that just fell, decoded</text>
+    ${labels}
+  </svg>`;
+  await sharp(Buffer.from(bg)).composite(tiles).png({ compressionLevel: 9 }).toFile(join(roomDir, "skills_legend.png"));
+}
+console.log("skills legend generated");
+
+// ---------- 12. Whiteboard background (doodles only; the live to-do list is drawn at runtime) ----------
+{
+  const W = 1024,
+    H = 600;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" fill="#fbfcfd"/>
+      </svg>`;
+  await sharp(Buffer.from(svg)).jpeg({ quality: 88, mozjpeg: true }).toFile(join(roomDir, "whiteboard_bg.jpg"));
+}
+console.log("whiteboard generated");

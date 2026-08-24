@@ -1,12 +1,19 @@
 import { useBox, useCylinder } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef, useState } from "react";
-import { BackSide, Euler, Group, PointLight, Quaternion, Vector3 } from "three";
+import { RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { BackSide, Euler, Group, Mesh, PointLight, Quaternion, Vector2, Vector3 } from "three";
 import { registerInteractable } from "../lib/interact";
 import { isAsleep, isNight, sleep } from "../lib/daynight";
-import { player } from "../lib/player";
-import { completeQuest } from "../lib/quests";
+import { getViewing, player, setViewing } from "../lib/player";
+import { completeQuest, questAvailable, useQuests } from "../lib/quests";
+import { fetchNames, getKnownName, getKnownSkin } from "../lib/profile";
+import { playSfx } from "../lib/sfx";
+import { bump } from "../lib/stats";
+import { boardTexture, getStrokes, loadBoard, setBoardQuests, pickColor, subscribeRepaint } from "../lib/whiteboard";
+import { playerPos } from "../lib/input";
+import { AvatarFigure, NamePlate } from "./avatarPieces";
+import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, Stroke } from "../lib/whiteboardShared";
 import { DOOR_X, HALF, WALL_H } from "./Room";
 
 /**
@@ -145,10 +152,12 @@ const MiniFridge = () => {
       position: new Vector3(FRIDGE_X, 0, FRIDGE_Z),
       radius: USE_DIST,
       // once the door is open the drinks take over the prompt when you look at one
-      label: () => (open.current ? (aimed.current >= 0 ? null : "close the fridge") : "open the fridge"),
+      label: () => (!questAvailable("drink") ? null : open.current ? (aimed.current >= 0 ? null : "close the fridge") : "open the fridge"),
       anchor: () => new Vector3(FRIDGE_X, FRIDGE[1] + 4, FRIDGE_Z - 4),
       onUse: () => {
         open.current = !open.current;
+        playSfx("fridge");
+        if (open.current) bump("fridgeOpens");
       },
     });
     const unDrink = registerInteractable({
@@ -157,7 +166,7 @@ const MiniFridge = () => {
       radius: USE_DIST - 4,
       label: () => {
         const i = aimed.current;
-        if (!open.current || i < 0 || player.held || player.action) return null;
+        if (!open.current || i < 0 || player.held || player.action || !questAvailable("drink")) return null;
         return DRINKS[i].kind === "beer" ? "grab the beer" : "grab the spicy water";
       },
       anchor: () => (aimed.current >= 0 ? drinkWorld(aimed.current).add(new Vector3(0, 2.6, 0)) : new Vector3(FRIDGE_X, FRIDGE[1], FRIDGE_Z)),
@@ -306,9 +315,9 @@ const BED_Z = WALL_Z - BED_L / 2 - 1;
 
 // ---------- cylindrical side table (black), beside the bed ----------
 const TABLE_R = 6;
-const TABLE_H = 13;
-const TABLE_X = BED_X + BED_W / 2 + 2 + TABLE_R;
-const TABLE_Z = WALL_Z - TABLE_R - 2;
+export const TABLE_H = 13;
+export const TABLE_X = BED_X + BED_W / 2 + 2 + TABLE_R;
+export const TABLE_Z = WALL_Z - TABLE_R - 2;
 
 const SideTable = () => {
   useCylinder(() => ({
@@ -333,15 +342,31 @@ const SideTable = () => {
 // ---------- bed: platform frame with two drawers on the room side, black cover, green throw, 4 grey pillows ----------
 const Bed = () => {
   const totalH = FRAME_H + MATTRESS_H;
+  const bodyRef = useRef<Group>(null);
+  const looking = useRef(false);
+  const get = useThree((s) => s.get);
+  useFrame(() => {
+    // the sleep prompt requires the crosshair to actually be on the bed
+    if (!bodyRef.current) return;
+    if (Math.hypot(playerPos.x - (BED_X + BED_W / 2), playerPos.z - BED_Z) > 30) {
+      looking.current = false; // too far for the prompt — skip the raycast entirely
+      return;
+    }
+    const { raycaster, camera } = get();
+    raycaster.setFromCamera(rayCentre, camera);
+    looking.current = raycaster.intersectObject(bodyRef.current, true).length > 0;
+  });
   useEffect(
     () =>
       registerInteractable({
         id: "bed",
         position: new Vector3(BED_X + BED_W / 2 + 6, 0, BED_Z),
-        radius: 34,
+        radius: 15, // right up against the bed
         anchor: () => new Vector3(BED_X, totalH + 10, BED_Z - 6),
-        label: () => (player.action || isAsleep() ? null : isNight() ? "go to sleep (wake up to daytime)" : "go to sleep (wake up at night)"),
+        label: () =>
+          player.action || isAsleep() || !looking.current || !questAvailable("sleep") ? null : isNight() ? "go to sleep (wake up to daytime)" : "go to sleep (wake up at night)",
         onUse: () => {
+          bump("sleeps");
           sleep().then(() => completeQuest("sleep"));
         },
       }),
@@ -356,7 +381,7 @@ const Bed = () => {
   const drawerL = BED_L / 2 - 4;
   const pillowW = BED_W / 2 - 3;
   return (
-    <group position={[BED_X, 0, BED_Z]}>
+    <group ref={bodyRef} position={[BED_X, 0, BED_Z]}>
       {/* platform frame */}
       <mesh position={[0, FRAME_H / 2, 0]} castShadow>
         <boxGeometry args={[BED_W + 1, FRAME_H, BED_L + 1]} />
@@ -488,6 +513,195 @@ const DogRamp = () => {
   );
 };
 
+// ---------- whiteboard on the near wall, between the hoop and the fridge ----------
+const WB_W = 50;
+const WB_H = 26;
+const WB_X = 7; // hoop backboard ends ~-27, fridge starts ~43
+const WB_Y = 32; // centre height (above fridge height)
+
+// The board canvas, strokes and persistence live in lib/whiteboard.ts; grab a marker
+// (or the eraser) from the tray to enter drawing mode with that tool.
+const TRAY_ITEMS = [
+  ...MARKERS.map((m, i) => ({ id: `marker-${m.id}`, color: m.color as string, x: -12 + i * 8, label: `grab the ${m.id} marker`, size: MARKER_SIZE })),
+  { id: "marker-eraser", color: ERASER, x: 12, label: "grab the eraser", size: ERASER_SIZE },
+];
+
+const rayCentre = new Vector2(0, 0);
+
+/** Aim the crosshair at a drawing on the board → its artist appears floating above that
+ *  drawing's highest point: their character model, name and the date it was drawn. */
+const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
+  const g = useRef<Group>(null);
+  const [artist, setArtist] = useState<{ id: string; at?: number } | null>(null);
+  const [, setTick] = useState(0);
+  const shownStroke = useRef<string | null>(null);
+  const lastHit = useRef(0);
+  const get = useThree((s) => s.get);
+  const cache = useRef<{ s: Stroke; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
+  useEffect(() => {
+    const rebuild = () => {
+      cache.current = getStrokes()
+        .filter((s) => s.color !== ERASER)
+        .map((s) => {
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
+          for (let i = 0; i < s.points.length; i += 2) {
+            minX = Math.min(minX, s.points[i]);
+            maxX = Math.max(maxX, s.points[i]);
+            minY = Math.min(minY, s.points[i + 1]);
+            maxY = Math.max(maxY, s.points[i + 1]);
+          }
+          const pad = s.size / 2 + 8;
+          return { s, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+        });
+    };
+    rebuild();
+    return subscribeRepaint(rebuild);
+  }, []);
+  useFrame(({ clock }) => {
+    if (!g.current) return;
+    let hit: (typeof cache.current)[number] | null = null;
+    const near = Math.hypot(playerPos.x - WB_X, playerPos.z - WALL_Z) < 55;
+    if (near && !getViewing() && board.current) {
+      const { raycaster, camera } = get();
+      raycaster.setFromCamera(rayCentre, camera);
+      const uv = raycaster.intersectObject(board.current, false)[0]?.uv;
+      if (uv) {
+        const bx = uv.x * BOARD_W;
+        const by = (1 - uv.y) * BOARD_H;
+        for (let i = cache.current.length - 1; i >= 0 && !hit; i--) {
+          const b = cache.current[i];
+          if (bx < b.minX || bx > b.maxX || by < b.minY || by > b.maxY) continue;
+          const r2 = (b.s.size / 2 + 8) ** 2;
+          const p = b.s.points;
+          for (let j = 0; j < p.length; j += 2) {
+            const dx = p[j] - bx;
+            const dy = p[j + 1] - by;
+            if (dx * dx + dy * dy < r2) {
+              hit = b;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (hit) {
+      lastHit.current = clock.elapsedTime;
+      // hover centred on the drawing, just above its highest point
+      const lx = Math.max(-25, Math.min(25, (0.5 - (hit.minX + hit.maxX) / 2 / BOARD_W) * WB_W));
+      const ly = Math.min(16, (0.5 - hit.minY / BOARD_H) * WB_H - 0.7);
+      g.current.position.set(lx, ly + Math.sin(clock.elapsedTime * 1.8) * 0.12, -1.6);
+      g.current.visible = true;
+      if (shownStroke.current !== hit.s.id) {
+        shownStroke.current = hit.s.id;
+        setArtist({ id: hit.s.clientId, at: hit.s.at });
+        void fetchNames([hit.s.clientId]).then(() => setTick((t) => t + 1)); // re-render once the look arrives
+      }
+    } else if (clock.elapsedTime - lastHit.current > 0.35) {
+      g.current.visible = false;
+      shownStroke.current = null;
+    }
+  });
+  const skin = artist ? getKnownSkin(artist.id) : undefined;
+  return (
+    <group ref={g} visible={false}>
+      {artist && skin && (
+        <>
+          <group scale={0.05}>
+            <AvatarFigure skin={skin} />
+          </group>
+          <group position={[0, 32.5 * 0.05 + 0.55, 0]} rotation={[0, Math.PI, 0]}>
+            <NamePlate
+              text={getKnownName(artist.id) ?? "…"}
+              sub={artist.at ? new Date(artist.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : undefined}
+              width={2.2}
+            />
+          </group>
+        </>
+      )}
+    </group>
+  );
+};
+
+const Whiteboard = () => {
+  useBox(() => ({ type: "Static", position: [WB_X, WB_Y, WALL_Z - 1], args: [WB_W + 2, WB_H + 2, 2] }));
+  const boardFace = useRef<Mesh>(null);
+  const quests = useQuests();
+  useEffect(() => {
+    setBoardQuests(quests);
+  }, [quests]);
+  // fetch the shared ink once so every visitor sees it on the 3D board
+  useEffect(() => {
+    void loadBoard();
+  }, []);
+  useEffect(() => {
+    const unregister = TRAY_ITEMS.map((item) =>
+      registerInteractable({
+        id: item.id,
+        position: new Vector3(WB_X + item.x, 0, WALL_Z - 2.2),
+        radius: 14,
+        anchor: () => new Vector3(WB_X + item.x, WB_Y - WB_H / 2 + 2, WALL_Z - 2.2),
+        label: () => (player.held || player.action || getViewing() || !questAvailable("draw") ? null : item.label),
+        onUse: () => {
+          pickColor(item.color); // width = whatever was last chosen for markers / the eraser
+          setViewing("whiteboard", { pos: new Vector3(WB_X, WB_Y, WALL_Z - 38), look: new Vector3(WB_X, WB_Y, WALL_Z - 1.75) });
+        },
+      }),
+    );
+    return () => unregister.forEach((u) => u());
+  }, []);
+  return (
+    <group position={[WB_X, WB_Y, WALL_Z - 1.2]}>
+      {/* aluminium frame */}
+      <mesh>
+        <boxGeometry args={[WB_W + 2, WB_H + 2, 1]} />
+        <meshStandardMaterial color="#c9ccd1" metalness={0.7} roughness={0.35} />
+      </mesh>
+      {/* glossy board face with the live canvas */}
+      <mesh ref={boardFace} position={[0, 0, -0.55]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[WB_W, WB_H]} />
+        <meshStandardMaterial map={boardTexture} roughness={0.15} metalness={0.05} />
+      </mesh>
+      {/* marker tray with grabbable markers + eraser */}
+      <mesh position={[0, -WB_H / 2 - 1.6, -1]}>
+        <boxGeometry args={[WB_W * 0.6, 0.5, 2.4]} />
+        <meshStandardMaterial color="#c9ccd1" metalness={0.7} roughness={0.35} />
+      </mesh>
+      {/* markers: lying straight and parallel on the tray — light body, coloured cap + tip */}
+      {MARKERS.map((m, i) => (
+        <group key={m.id} position={[-12 + i * 8, -WB_H / 2 - 0.95, -1.1]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh position={[0, -0.5, 0]}>
+            <cylinderGeometry args={[0.38, 0.38, 3.1, 12]} />
+            <meshStandardMaterial color="#e8e8ea" roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 1.6, 0]}>
+            <cylinderGeometry args={[0.4, 0.4, 1.3, 12]} />
+            <meshStandardMaterial color={m.color} roughness={0.45} />
+          </mesh>
+          <mesh position={[0, 2.35, 0]}>
+            <cylinderGeometry args={[0.18, 0.32, 0.3, 10]} />
+            <meshStandardMaterial color={m.color} roughness={0.45} />
+          </mesh>
+        </group>
+      ))}
+      {/* felt eraser: sitting square on the tray (felt pad + plastic holder) */}
+      <group position={[12, -WB_H / 2 - 0.75, -1.1]}>
+        <mesh position={[0, -0.25, 0]}>
+          <boxGeometry args={[3.4, 0.7, 1.7]} />
+          <meshStandardMaterial color="#3b3b40" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.35, 0]}>
+          <boxGeometry args={[3.6, 0.5, 1.9]} />
+          <meshStandardMaterial color="#7a7a82" roughness={0.5} />
+        </mesh>
+      </group>
+      <BoardArtist board={boardFace} />
+    </group>
+  );
+};
+
 // ---------- ceiling HVAC vent above the bed ----------
 const Vent = () => {
   const w = 14,
@@ -522,6 +736,7 @@ const Furniture = () => (
     <SideTable />
     <Bed />
     <DogRamp />
+    <Whiteboard />
     <Vent />
   </>
 );

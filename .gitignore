@@ -42,3 +42,5 @@ next-env.d.ts
 
 # next.js generated agent docs
 AGENTS.md
+
+.env*

@@ -34,6 +34,7 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
     shapes: [{ type: "Box", args: [22 * k, 46 * k, 3 * k], position: [2 * k, 19 * k, 0] }],
   }));
   const body = useRef<Group>(null);
+  const wasLoose = useRef(true); // true so the first frame switches the resting phone to mass 0
   const pos = useRef(new Vector3(x, y, z));
   useEffect(() => api.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [api]);
 
@@ -41,6 +42,7 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
     player.phoneState = "stand";
     player.throwPhone = (start, vel) => {
       player.phoneState = "loose";
+      api.mass.set(2); // dynamic only while airborne/loose
       api.wakeUp();
       api.position.set(...start);
       api.velocity.set(...vel);
@@ -86,6 +88,12 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
   useFrame(() => {
     const state = player.phoneState;
     if (state === "held" && player.held !== "phone") player.phoneState = "loose"; // dropped by something else
+    // static (mass 0) except while loose — a dynamic body pinned per-frame jitters against gravity
+    const loose = state === "loose";
+    if (loose !== wasLoose.current) {
+      wasLoose.current = loose;
+      api.mass.set(loose ? 2 : 0);
+    }
     if (state === "stand") {
       // pinned to the stand, riding the standing-desk lift
       const dy = -DESK_TRAVEL * (1 - desk.lift);

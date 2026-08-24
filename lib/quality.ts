@@ -9,7 +9,8 @@ export interface Quality {
   /** texture size suffix for the ball PBR set */
   tex: "1k" | "2k";
   sphereSegments: number;
-  reflections: boolean;
+  reflections: boolean; // expensive floor reflection (desktop only)
+  mirrorRes: number; // mirrors always reflect; this is their render-target size
   shadows: boolean;
 }
 
@@ -20,6 +21,7 @@ const LOW: Quality = {
   tex: "1k",
   sphereSegments: 24,
   reflections: false,
+  mirrorRes: 256,
   shadows: false,
 };
 const HIGH: Quality = {
@@ -29,6 +31,7 @@ const HIGH: Quality = {
   tex: "2k",
   sphereSegments: 48,
   reflections: true,
+  mirrorRes: 1024,
   shadows: false,
 };
 

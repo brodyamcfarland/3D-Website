@@ -8,13 +8,20 @@ import { cursor } from "../lib/desk";
 import { beginCharge, chargeLevel, input, playerPos, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
 import { getViewing, player, setViewing, viewTarget } from "../lib/player";
+import { useProfile } from "../lib/profile";
+import { DEFAULT_SKIN } from "../lib/profileShared";
+import { recordBasket } from "../lib/score";
 import { completeQuest } from "../lib/quests";
+import { Beanie, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
 import { go } from "../lib/navigate";
 import { EMAIL_HREF, targets } from "../lib/portfolio";
 import { toggleFullscreen } from "../lib/fullscreen";
+import { playBounce, playFootstep, playSfx } from "../lib/sfx";
+import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
 import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
 import { DESK_MOUSE } from "./Desk";
+import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import { PHONE_SCALE } from "./Phone";
 import { DOOR_X, HALF } from "./Room";
 
@@ -38,7 +45,7 @@ const TOUCH_LOOK = 0.005;
 export const BALL_R = 3.5;
 const THROW_MIN = 60; // release with no charge
 const THROW_MAX = 190; // fully charged
-const BALL_START: [number, number, number] = [40, BALL_R, 55]; // on the floor near the door
+const BALL_START: [number, number, number] = [TABLE_X, TABLE_H + BALL_R + 1, TABLE_Z]; // resting on the side table
 
 // scratch vectors reused every frame (module scope so the frame loop may mutate them)
 const tmpDir = new Vector3();
@@ -52,51 +59,7 @@ const phoneOff = new Vector3();
 
 const SPAWN: [number, number, number] = [DOOR_X, PLAYER_R, HALF - 22]; // just inside the bedroom door
 
-/**
- * Black & white vertically striped beanie. Built from outward-facing single-sided planes so it is
- * invisible from the camera inside the head but shows up in the mirror.
- */
-const Beanie = () => {
-  const S = 8.5; // slightly bigger than the head (8)
-  const H = 3.4; // how far the band comes down the head
-  const TOP = 4.02; // head top is at +4
-  const STRIPES = 6;
-  const sw = S / STRIPES;
-  const colors = (i: number) => (i % 2 === 0 ? "#111111" : "#f4f4f2");
-  const band = (rot: [number, number, number], pos: [number, number, number]) => (
-    <group position={pos} rotation={rot}>
-      {Array.from({ length: STRIPES }, (_, i) => (
-        <mesh key={i} position={[-S / 2 + sw / 2 + i * sw, 0, 0]}>
-          <planeGeometry args={[sw, H]} />
-          <meshStandardMaterial color={colors(i)} roughness={0.95} />
-        </mesh>
-      ))}
-      {/* folded brim */}
-      <mesh position={[0, -H / 2 + 0.5, 0.25]}>
-        <planeGeometry args={[S, 1]} />
-        <meshStandardMaterial color="#111111" roughness={0.95} />
-      </mesh>
-    </group>
-  );
-  const y = TOP - H / 2 + 0.3;
-  return (
-    <group>
-      {/* top: stripes run front-to-back */}
-      <group position={[0, TOP + 0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        {Array.from({ length: STRIPES }, (_, i) => (
-          <mesh key={i} position={[-S / 2 + sw / 2 + i * sw, 0, 0]}>
-            <planeGeometry args={[sw, S]} />
-            <meshStandardMaterial color={colors(i)} roughness={0.95} />
-          </mesh>
-        ))}
-      </group>
-      {band([0, Math.PI, 0], [0, y, -S / 2])}
-      {band([0, 0, 0], [0, y, S / 2])}
-      {band([0, -Math.PI / 2, 0], [-S / 2, y, 0])}
-      {band([0, Math.PI / 2, 0], [S / 2, y, 0])}
-    </group>
-  );
-};
+let lastStride = 0; // footstep tracker (a step at each half leg-swing cycle)
 
 /** Blocky first-person avatar: arms and legs swing while walking, right hand carries the ball. */
 const Avatar = ({
@@ -171,9 +134,9 @@ const Avatar = ({
     if (rightLeg.current) rightLeg.current.rotation.x = Math.sin(s) * 0.7;
   });
 
-  const skin = "#f3c89a";
-  const shirt = "#3b82f6";
-  const pants = "#1f5d3a";
+  // the avatar wears whatever character this visitor built (defaults until then)
+  const look = useProfile()?.skin ?? DEFAULT_SKIN;
+  const skin = look.tone;
 
   return (
     <group ref={root} position={[0, -PLAYER_R, 0]}>
@@ -190,7 +153,7 @@ const Avatar = ({
           <meshStandardMaterial color={skin} />
         </mesh>
         {/* Every feature is a single-sided plane facing outward, so nothing renders from inside the head. */}
-        <Beanie />
+        {look.hat === "beanie" && <Beanie color={look.hatColor} />}
 
         {/* eyes + mouth on the front face (-z) */}
         {[-1.8, 1.8].map((ex, i) => (
@@ -203,24 +166,16 @@ const Avatar = ({
           <planeGeometry args={[3, 0.5]} />
           <meshStandardMaterial color="#7a3b2e" />
         </mesh>
+        {look.shades && <MemeShades />}
       </group>
       {/* torso: y 12..24 */}
-      <mesh position={[0, 18, 2]}>
-        <boxGeometry args={[9, 12, 3.6]} />
-        <meshStandardMaterial color={shirt} />
-      </mesh>
+      <TorsoMesh skin={look} />
       {/* legs pivot at hip (y 12) */}
       <group ref={leftLeg} position={[-2.4, 12, 2]}>
-        <mesh position={[0, -6, 0]}>
-          <boxGeometry args={[4, 12, 4]} />
-          <meshStandardMaterial color={pants} />
-        </mesh>
+        <LegMeshes skin={look} />
       </group>
       <group ref={rightLeg} position={[2.4, 12, 2]}>
-        <mesh position={[0, -6, 0]}>
-          <boxGeometry args={[4, 12, 4]} />
-          <meshStandardMaterial color={pants} />
-        </mesh>
+        <LegMeshes skin={look} />
       </group>
       {/* arms pivot at shoulder (y 23) */}
       <group ref={leftArm} position={[-6.6, 23, 1]}>
@@ -347,7 +302,10 @@ const Player = ({ setLoading }: Props) => {
     angularDamping: 0.25,
     collisionFilterGroup: GROUP_BALL,
     collisionFilterMask: GROUP_WORLD,
-    onCollide: (e) => onHit.current?.(e.body.name),
+    onCollide: (e) => {
+      playBounce(e.contact.impactVelocity);
+      onHit.current?.(e.body.name);
+    },
   }));
   const ballPos = useRef(new Vector3());
   const ballVel = useRef(new Vector3());
@@ -413,6 +371,7 @@ const Player = ({ setLoading }: Props) => {
       "ArrowRight",
     ]);
     const down = (e: KeyboardEvent) => {
+      if (!player.started) return; // the character screen owns the keyboard until you start
       // while the mouse is captured, keep game keys from reaching the browser (scrolling, find, etc.)
       if (document.pointerLockElement && GAME_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
@@ -554,7 +513,7 @@ const Player = ({ setLoading }: Props) => {
     input.pitchDelta = 0;
 
     // move (velocity on the physics body; keep gravity's y)
-    const frozen = player.deskMode || getViewing() !== null;
+    const frozen = player.deskMode || getViewing() !== null || !player.started;
     const f = frozen ? 0 : input.forward,
       r = frozen ? 0 : input.right;
     const len = Math.hypot(f, r) || 1;
@@ -569,7 +528,10 @@ const Player = ({ setLoading }: Props) => {
     const drop = crouchAmt.current * CROUCH_DROP;
     let vy = vel.current.y;
     if (input.jump) {
-      if (Math.abs(vy) < 0.5 && !player.deskMode) vy = JUMP;
+      if (Math.abs(vy) < 0.5 && !player.deskMode) {
+        vy = JUMP;
+        bump("jumps");
+      }
       input.jump = false;
     }
     body.wakeUp();
@@ -578,6 +540,10 @@ const Player = ({ setLoading }: Props) => {
     // animation
     const moving = f !== 0 || r !== 0;
     swing.current += (moving ? (input.sprint ? 13 : 9) : 0) * dt;
+    // footsteps, in sync with the legs (skip while airborne)
+    const stride = Math.floor(swing.current / Math.PI);
+    if (moving && stride !== lastStride && Math.abs(vel.current.y) < 1.5) playFootstep(input.sprint);
+    lastStride = stride;
     if (!moving) swing.current *= 0.9;
     bob.current += (moving ? 9 : 0) * dt;
     throwAnim.current = Math.max(0, throwAnim.current - dt * 4);
@@ -649,6 +615,8 @@ const Player = ({ setLoading }: Props) => {
       } else if (holdingCan) {
         player.action = "drink";
         player.actionT = 0;
+        playSfx("drink");
+        bump("drinks");
       } else if (near) near.onUse();
     }
     // advance the current one-shot action
@@ -676,6 +644,8 @@ const Player = ({ setLoading }: Props) => {
       player.throwPhone([start.x, start.y, start.z], [tmpDir.x * speed + vx * 0.5, tmpDir.y * speed, tmpDir.z * speed + vz * 0.5]);
       player.held = null;
       throwAnim.current = 1;
+      playSfx("throw");
+      bump("phoneThrows");
     }
 
     // ball
@@ -709,6 +679,9 @@ const Player = ({ setLoading }: Props) => {
         ball.collisionResponse.set(true);
         ball.velocity.set(tmpDir.x * speed + vx * 0.5, tmpDir.y * speed, tmpDir.z * speed + vz * 0.5);
         ball.angularVelocity.set(-tmpDir.z * 8, 0, tmpDir.x * 8); // backspin
+        playSfx("throw");
+        playSfx("fart", { rate: 0.9 + Math.random() * 0.25 }); // quiet, and yes, on purpose
+        bump("shots");
       }
     } else {
       if (player.held !== "phone") {
@@ -721,6 +694,7 @@ const Player = ({ setLoading }: Props) => {
       if (!scored.current && inRim && lastBallY.current > RIM_Y && bp.y <= RIM_Y && ballVel.current.y < 0) {
         scored.current = true;
         completeQuest("basket");
+        recordBasket(); // every made basket counts toward the leaderboard
       }
       lastBallY.current = bp.y;
       // if it ever leaves the room, put it back by the door

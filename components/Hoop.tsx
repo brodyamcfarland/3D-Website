@@ -6,7 +6,7 @@ import { HALF } from "./Room";
  * The rim is approximated for physics by a ring of small static spheres so the ball can swish or rattle out.
  */
 export const RIM_R = 5; // rim radius (ball radius is 3.5)
-const HOOP_X = 0; // near wall, between the fridge and the side table
+const HOOP_X = -36; // near wall, shifted well left of the fridge
 export const RIM_Y = 40;
 export const RIM_CENTER: [number, number, number] = [HOOP_X, RIM_Y, HALF - 1.5 - RIM_R - 1.5];
 const BOARD: [number, number, number] = [18, 11, 0.8];

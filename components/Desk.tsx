@@ -1,3 +1,5 @@
+import { playSfx } from "../lib/sfx";
+import { bump } from "../lib/stats";
 import { useBox } from "@react-three/cannon";
 import { Gltf, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -191,7 +193,7 @@ const GamingPc = () => {
       <group ref={fans} position={[0, baseY + h / 2, d / 2 + 0.3]}>
         {[1, 0, -1].map((k, i) => (
           <mesh key={i} position={[0, k * (h / 3), 0]}>
-            <torusGeometry args={[2.1, 0.35, 10, 32]} />
+            <torusGeometry args={[1.5, 0.28, 10, 32]} />
             <meshStandardMaterial color="#111" emissive={FAN_COLORS[i]} emissiveIntensity={1.6} />
           </mesh>
         ))}
@@ -199,7 +201,7 @@ const GamingPc = () => {
       {/* fan hubs (LCD screens) */}
       {[1, 0, -1].map((k, i) => (
         <mesh key={i} position={[0, baseY + h / 2 + k * (h / 3), d / 2 + 0.2]}>
-          <circleGeometry args={[1.3, 24]} />
+          <circleGeometry args={[0.95, 24]} />
           <meshStandardMaterial color="#05070c" emissive="#ffd98a" emissiveIntensity={0.6} />
         </mesh>
       ))}
@@ -293,7 +295,11 @@ const Desk = () => {
         label: () => (desk.raised ? "lower the desk" : "raise the desk"),
         onUse: () => {
           desk.raised = !desk.raised;
-          if (desk.raised) completeQuest("desk");
+          playSfx("desk"); // lift motor
+          if (desk.raised) {
+            bump("deskLifts");
+            completeQuest("desk");
+          }
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

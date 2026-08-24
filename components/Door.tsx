@@ -1,6 +1,16 @@
 import { useCompoundBody } from "@react-three/cannon";
-import { Group } from "three";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useRouter } from "next/router";
+import { useEffect, useRef } from "react";
+import { Group, Vector2, Vector3 } from "three";
+import { playerPos } from "../lib/input";
+import { registerInteractable } from "../lib/interact";
+import { go } from "../lib/navigate";
+import { getViewing, player } from "../lib/player";
+import { PORTFOLIO_URL } from "../lib/portfolio";
 import { DOOR_W, DOOR_X, HALF } from "./Room";
+
+const rayCentre = new Vector2(0, 0);
 
 interface Props {
   name: string;
@@ -34,11 +44,37 @@ const Panel = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =
  */
 const Door = ({ name }: Props) => {
   const [ref] = useCompoundBody<Group>(() => ({
-    type: "Static", // fixed in its frame; the ball still registers the hit
+    type: "Static", // fixed in its frame; the ball just bounces off
     position: [DOOR_X, 0, HALF - 1.5],
     rotation: [0, -Math.PI, 0],
     shapes: [{ type: "Box", args: [W, H, T], position: [0, H / 2 + 0.5, 0] }],
   }));
+  const looking = useRef(false);
+  const router = useRouter();
+  const get = useThree((s) => s.get);
+  useFrame(() => {
+    // the exit prompt requires the crosshair to actually be on the door
+    if (!ref.current) return;
+    if (Math.hypot(playerPos.x - DOOR_X, playerPos.z - HALF) > 30) {
+      looking.current = false; // too far for the prompt — skip the raycast entirely
+      return;
+    }
+    const { raycaster, camera } = get();
+    raycaster.setFromCamera(rayCentre, camera);
+    looking.current = raycaster.intersectObject(ref.current, true).length > 0;
+  });
+  useEffect(
+    () =>
+      registerInteractable({
+        id: "portfolio-door",
+        position: new Vector3(DOOR_X, 0, HALF),
+        radius: 16, // right up against the door
+        anchor: () => new Vector3(DOOR_X, H + 5, HALF - 4),
+        label: () => (player.action || getViewing() || !looking.current ? null : "go back to the 2-D website"),
+        onUse: () => go(router, PORTFOLIO_URL),
+      }),
+    [router],
+  );
   const pw = W / 2 - 4;
   const ph = H / 2 - 5;
   return (

@@ -24,7 +24,10 @@ import {
   TbHome,
   TbMoon,
   TbMouse,
+  TbBulb,
   TbPaw,
+  TbPencil,
+  TbTrophy,
   TbRefresh,
   TbRun,
   TbStar,
@@ -34,14 +37,17 @@ import {
   TbX,
 } from "react-icons/tb";
 import { SLEEP_FADE_MS, useDayNight } from "../lib/daynight";
-import { toggleFullscreen } from "../lib/fullscreen";
+import { fullscreenSupported, toggleFullscreen } from "../lib/fullscreen";
 import { chargeLevel, input } from "../lib/input";
 import { navLinks, profile, projects } from "../lib/portfolio";
-import { setViewing, useViewing } from "../lib/player";
+import { player, setViewing, useViewing } from "../lib/player";
+import { useInducted } from "../lib/hof";
+import { loadProfile, useEditingCharacter, useProfileStatus } from "../lib/profile";
 import { useQuality } from "../lib/quality";
-import { type QuestId, useQuests } from "../lib/quests";
-import MusicToggle from "./Music";
+import { type QuestId, questAvailable, useQuests } from "../lib/quests";
+import CharacterGate from "./CharacterGate";
 import TouchControls from "./TouchControls";
+import WhiteboardPanel from "./WhiteboardPanel";
 
 interface Props {
   loading: boolean;
@@ -69,12 +75,22 @@ const PowerBar = () => {
   );
 };
 
-const QUEST_ICONS: Record<QuestId, IconType> = { drink: TbBottle, pet: TbPaw, fan: TbWind, basket: TbBallBasketball, sleep: TbMoon, desk: TbArrowUp };
+const QUEST_ICONS: Record<QuestId, IconType> = {
+  vibe: TbBulb,
+  drink: TbBottle,
+  pet: TbPaw,
+  draw: TbPencil,
+  basket: TbBallBasketball,
+  desk: TbArrowUp,
+  hof: TbTrophy,
+  sleep: TbMoon,
+  fan: TbWind,
+};
 
 const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   const quests = useQuests();
   const done = quests.filter((q) => q.done).length;
-  const [open, toggle] = useToggle("quests", !compact);
+  const [open, toggle] = useToggle("quests", true); // expanded by default everywhere (phones included); the header collapses it
   return (
     <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-44 md:w-56"} ${card}`}>
       <button onClick={toggle} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-white/5">
@@ -92,10 +108,13 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
         <ul className="space-y-1 border-t border-white/10 px-2.5 py-1.5">
           {quests.map((q) => {
             const Icon = QUEST_ICONS[q.id];
+            const active = !q.done && questAvailable(q.id); // current ordered quest + the always-available ones
             return (
-              <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : "text-gray-100"}`}>
+              <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : active ? "text-gray-100" : "text-gray-100 opacity-40"}`}>
                 <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "bg-white/10 text-gray-200"}`}
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                    q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : active ? "bg-white/10 text-gray-200 ring-1 ring-[#4ec2e2]/60" : "bg-white/10 text-gray-200"
+                  }`}
                 >
                   {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
                 </span>
@@ -236,14 +255,6 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
   const older = projects.filter((p) => !p.featured);
   return (
     <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] md:p-4" onClick={onClose}>
-      {/* corner close that never scrolls away */}
-      <button
-        onClick={onClose}
-        aria-label="Close"
-        className="absolute right-3 top-3 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/80 text-gray-100 md:hidden"
-      >
-        <TbX size={22} />
-      </button>
       <div className={`max-h-[80dvh] w-full max-w-4xl overflow-y-auto ${card}`} onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 mb-3 flex items-center justify-between border-b border-white/10 bg-black/80 px-4 py-3 backdrop-blur-md md:px-5">
           <h2 className="flex items-center gap-2 text-lg font-semibold tracking-wide">
@@ -265,12 +276,16 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
               <ProjectCard key={p.id} p={p} big />
             ))}
           </ul>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">Earlier projects</h3>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {older.map((p) => (
-              <ProjectCard key={p.id} p={p} />
-            ))}
-          </ul>
+          {older.length > 0 && (
+            <>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">Earlier projects</h3>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {older.map((p) => (
+                  <ProjectCard key={p.id} p={p} />
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -285,9 +300,35 @@ const Hud = ({ loading }: Props) => {
   const { asleep, night } = useDayNight();
   const viewing = useViewing();
   const [uiOn, toggleUi] = useToggle("hud", true);
+  const inducted = useInducted();
+  const [showInducted, setShowInducted] = useState(false);
+  useEffect(() => {
+    if (!inducted) return;
+    const show = setTimeout(() => setShowInducted(true), 50);
+    const hide = setTimeout(() => setShowInducted(false), 7000);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(hide);
+    };
+  }, [inducted]);
+  const pstatus = useProfileStatus();
+  const editingChar = useEditingCharacter();
+  const gateOpen = pstatus !== "ready" || editingChar;
+  useEffect(() => {
+    void loadProfile();
+  }, []);
+  useEffect(() => {
+    player.started = !gateOpen;
+  }, [gateOpen]);
+  // false on the server and during hydration, true right after — keeps SSR markup identical to the first client render
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "KeyH" && !e.repeat) toggleUi();
+      if (e.code === "KeyH" && !e.repeat && player.started) toggleUi();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -330,21 +371,33 @@ const Hud = ({ loading }: Props) => {
           >
             {uiOn ? <TbEye size={16} /> : <TbEyeOff size={16} />}
           </button>
-          <button
-            onClick={toggleFullscreen}
-            className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
-            title="Fullscreen (F)"
-          >
-            <TbMaximize size={16} />
-          </button>
+          {mounted && fullscreenSupported() && (
+            <button
+              onClick={toggleFullscreen}
+              className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
+              title="Fullscreen (F)"
+            >
+              <TbMaximize size={16} />
+            </button>
+          )}
           <span className={`flex items-center px-1.5 text-gray-300 sm:px-2 ${isTouch ? "hidden" : ""}`} title={night ? "Night" : "Day"}>
             {night ? <TbMoon size={16} /> : <TbSun size={16} />}
           </span>
-          <MusicToggle />
         </nav>
       </header>
 
       {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
+      {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}
+
+      {gateOpen && <CharacterGate />}
+
+      {/* every quest done → enshrined */}
+      {showInducted && (
+        <div className="pointer-events-none absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded-2xl border border-[#d4af37]/60 bg-black/80 px-6 py-3 text-center backdrop-blur-md">
+          <p className="text-lg font-bold tracking-wide text-[#d4af37]">Added to the Hall of Fame!</p>
+          <p className="text-xs text-gray-300">Your character now has a spot in the closet stadium</p>
+        </div>
+      )}
 
       {/* sleep fade */}
       <div
