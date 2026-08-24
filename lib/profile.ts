@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getClientId } from "./clientId";
 import { DEFAULT_SKIN, PlayerProfile, validSkin } from "./profileShared";
+import { resetQuests } from "./quests";
 
 /** Client-side profile store (house pattern: module state + listeners + useSyncExternalStore).
  *  status: "loading" until we know whether this device has a character;
@@ -30,6 +31,13 @@ const writeCache = (p: PlayerProfile) => {
     /* private mode */
   }
 };
+const clearCache = () => {
+  try {
+    localStorage.removeItem("wb:profile");
+  } catch {
+    /* private mode */
+  }
+};
 
 export const defaultSkin = (): PlayerProfile["skin"] => ({ ...DEFAULT_SKIN });
 
@@ -50,11 +58,14 @@ export const loadProfile = async () => {
       profile = data.profile;
       writeCache(data.profile);
       status = "ready";
-    } else if (!cached) {
-      status = "new"; // no character yet → builder screen
     } else {
-      // server lost it (or cleared) but we have a cache — re-save quietly
-      void saveProfile(cached.name, cached.skin);
+      // The server is the source of truth: no character there (never made one, DB wiped, or an
+      // admin removed it) → this device starts over, even if it has a cached copy. Quest progress
+      // goes too, otherwise a wiped Hall of Fame would just be re-claimed.
+      profile = null;
+      clearCache();
+      resetQuests();
+      status = "new"; // builder screen
     }
   } catch {
     // offline / storage not configured: play with the cache, or build a local-only character

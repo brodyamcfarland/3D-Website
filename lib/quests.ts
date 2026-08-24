@@ -27,15 +27,14 @@ const INITIAL_QUESTS = quests; // pristine list — the SSR/hydration snapshot (
 // exactly where they left off — everything they unlocked stays unlocked.
 // Hydration safety comes from useQuests' server snapshot (the pristine list below), so this
 // can run synchronously at module load.
+// Deliberately NO Hall of Fame re-claim here: the server is the source of truth. If the DB is
+// wiped, the device's character disappears server-side and resetQuests() (via lib/profile.ts)
+// starts this device over — the trophy has to be earned again.
 const QKEY = "quests:done";
 if (typeof window !== "undefined") {
   try {
     const saved = JSON.parse(localStorage.getItem(QKEY) ?? "[]") as unknown;
-    if (Array.isArray(saved) && saved.length) {
-      quests = quests.map((q) => (saved.includes(q.id) ? { ...q, done: true } : q));
-      // a finished run re-claims its Hall of Fame spot (idempotent — recreates it after a DB wipe)
-      if (quests.every((q) => q.done)) void claimHallOfFame();
-    }
+    if (Array.isArray(saved) && saved.length) quests = quests.map((q) => (saved.includes(q.id) ? { ...q, done: true } : q));
   } catch {
     /* fresh start */
   }
@@ -50,6 +49,15 @@ const persist = () => {
 
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
+
+/** Fresh start for this device (called when the server no longer knows its character — e.g. after
+ *  a DB wipe or an admin removal). Local progress is what would otherwise resurrect the trophy. */
+export const resetQuests = () => {
+  if (quests.every((q) => !q.done)) return;
+  quests = INITIAL_QUESTS;
+  persist();
+  emit();
+};
 
 /** Quests tied to always-available items (basketball, standing desk): required for the Hall of
  *  Fame, but completable in any order. Everything else completes strictly in list order. */
