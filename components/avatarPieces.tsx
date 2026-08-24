@@ -6,9 +6,10 @@ import { AvatarSkin } from "../lib/profileShared";
  *  character-builder preview (AvatarPreview.tsx). Keep geometry consistent with the rig:
  *  head 8³ @ y28.5 (face is -z), torso 9×12×3.6 @ [0,18,2], legs pivot [±2.4,12,2]. */
 
-// hawaiian shirt: bold generated floral print (module scope, client only).
-// 128×128 (power-of-two — NPOT canvases sample unreliably with repeat wrapping).
-const hawaiianTex = (() => {
+// hawaiian shirt: bold generated floral print. 128×128 (power-of-two — NPOT canvases sample
+// unreliably with repeat wrapping). Exported as a factory because a texture must not be shared
+// across WebGL contexts — the builder-preview <Canvas> makes its own copy.
+export const makeHawaiianTexture = () => {
   if (typeof document === "undefined") return null;
   const c = document.createElement("canvas");
   c.width = 128;
@@ -53,7 +54,8 @@ const hawaiianTex = (() => {
   t.colorSpace = SRGBColorSpace;
   t.wrapS = t.wrapT = RepeatWrapping;
   return t;
-})();
+};
+const hawaiianTex = makeHawaiianTexture(); // the main scene's copy
 
 /** The hawaiian print, also used by the closet's mini hanger shirts (Room.tsx). */
 export const hawaiianTexture = hawaiianTex;
@@ -91,8 +93,9 @@ export const MemeShades = () => (
   </>
 );
 
-/** Torso in the chosen top: plain tee color, the hawaiian print, or a bikini top over bare skin. */
-export const TorsoMesh = ({ skin }: { skin: AvatarSkin }) =>
+/** Torso in the chosen top: plain tee color, the hawaiian print, or a bikini top over bare skin.
+ *  `hawaiianMap` overrides the print texture (a canvas rendering in its own WebGL context needs its own copy). */
+export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap?: CanvasTexture | null }) =>
   skin.top === "bikini" ? (
     <group>
       <mesh position={[0, 18, 2]}>
@@ -126,7 +129,7 @@ export const TorsoMesh = ({ skin }: { skin: AvatarSkin }) =>
   ) : (
     <mesh position={[0, 18, 2]}>
       <boxGeometry args={[9, 12, 3.6]} />
-      {skin.top === "hawaiian" && hawaiianTex ? <meshStandardMaterial map={hawaiianTex} /> : <meshStandardMaterial color={skin.topColor} />}
+      {skin.top === "hawaiian" && (hawaiianMap ?? hawaiianTex) ? <meshStandardMaterial map={hawaiianMap ?? hawaiianTex} /> : <meshStandardMaterial color={skin.topColor} />}
     </mesh>
   );
 
@@ -233,7 +236,17 @@ export const Beanie = ({ color = "#2b2b30" }: { color?: string }) => {
  *  Used by the builder preview and the Hall of Fame trophies.
  *  `seated`: legs swing straight forward at the hip (blocky lego-sit) — hips stay at y=12,
  *  so to sit someone on a surface, put the surface at y 12 (× your scale). */
-export const AvatarFigure = ({ skin, seated = false, detail = "full" }: { skin: AvatarSkin; seated?: boolean; detail?: "full" | "low" }) =>
+export const AvatarFigure = ({
+  skin,
+  seated = false,
+  detail = "full",
+  hawaiianMap,
+}: {
+  skin: AvatarSkin;
+  seated?: boolean;
+  detail?: "full" | "low";
+  hawaiianMap?: CanvasTexture | null;
+}) =>
   detail === "low" ? (
     // distant-trophy version: ~8 boxes, no face/pixel details (invisible at small scale anyway)
     <group>
@@ -292,7 +305,7 @@ export const AvatarFigure = ({ skin, seated = false, detail = "full" }: { skin: 
       {skin.hat === "beanie" && <Beanie color={skin.hatColor} />}
       {skin.shades && <MemeShades />}
     </group>
-    <TorsoMesh skin={skin} />
+    <TorsoMesh skin={skin} hawaiianMap={hawaiianMap} />
     {[-2.4, 2.4].map((x) => (
       <group key={x} position={[x, 12, 2]} rotation={seated ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
         <LegMeshes skin={skin} />

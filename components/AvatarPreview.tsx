@@ -1,8 +1,8 @@
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Group } from "three";
 import { AvatarSkin } from "../lib/profileShared";
-import { AvatarFigure } from "./avatarPieces";
+import { AvatarFigure, makeHawaiianTexture } from "./avatarPieces";
 
 /** Spinning 3D preview of the character, drag to rotate. Renders the same AvatarFigure the
  *  game and the Hall of Fame use. Spin state is a module-scope scratch object (house pattern,
@@ -11,13 +11,16 @@ const spin = { y: 0, auto: true };
 
 const Body = ({ skin }: { skin: AvatarSkin }) => {
   const g = useRef<Group>(null);
+  // this Canvas is its own WebGL context — it needs its own copy of the hawaiian print
+  const hawaiian = useMemo(() => makeHawaiianTexture(), []);
+  useEffect(() => () => hawaiian?.dispose(), [hawaiian]);
   useFrame((_, dt) => {
     if (spin.auto) spin.y += dt * 0.9;
     if (g.current) g.current.rotation.y = spin.y;
   });
   return (
     <group ref={g} position={[0, -17, 0]}>
-      <AvatarFigure skin={skin} />
+      <AvatarFigure skin={skin} hawaiianMap={hawaiian} />
     </group>
   );
 };
