@@ -7,10 +7,11 @@ export const CLIENT_ID_RE = /^[\w-]{8,40}$/;
 export const SKIN_TONES = ["#f3c89a", "#e0ac69", "#c68642", "#8d5524", "#5c3a1e", "#a8b2ba"] as const;
 export const TOP_COLORS = ["#3b82f6", "#dc2626", "#16a34a", "#eab308", "#7c3aed", "#f97316", "#e5e7eb", "#1f2937"] as const;
 export const LEG_COLORS = ["#1f5d3a", "#1f2937", "#334155", "#7c2d12", "#e5e7eb", "#701a75"] as const;
-export const HATS = ["beanie", "none"] as const;
+export const HATS = ["beanie", "chef", "batman", "none"] as const; // chef toque and bat-cowl are fixed-colour
 export const HAT_COLORS = ["#2b2b30", "#b3261e", "#1d4ed8", "#14532d", "#eab308", "#e5e7eb"] as const;
-export const TOPS = ["tee", "hawaiian", "bikini"] as const;
-export const LEGS = ["pants", "shorts", "baggy", "bikini"] as const; // "baggy" = the Big Boys — extremely wide JNCO-style legs
+export const TOPS = ["tee", "hoodie", "deepv", "hawaiian", "bikini"] as const; // "deepv" = deep V-neck
+// "baggy" = the Big Boys (extremely wide JNCO-style legs); "beach" = hawaiian shorts + sandals
+export const LEGS = ["pants", "shorts", "baggy", "beach", "bikini"] as const;
 
 export interface AvatarSkin {
   /** skin tone (SKIN_TONES) */

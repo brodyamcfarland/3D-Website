@@ -106,6 +106,33 @@ const subscribeTool = (l: () => void) => {
 export const useTool = () => useSyncExternalStore(subscribeTool, getTool, getTool);
 
 // ---------- rendering ----------
+/** Highlight layer: just the aimed drawing's strokes with erasures replayed. drawBoard dims
+ *  the full ink under it, so the drawing pops without painting any extra glow (no clutter,
+ *  and erased areas stay erased). */
+const hlCanvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+if (hlCanvas) {
+  hlCanvas.width = BOARD_W;
+  hlCanvas.height = BOARD_H;
+}
+let highlightIds: ReadonlySet<string> | null = null;
+const redrawHighlight = () => {
+  const ctx = hlCanvas?.getContext("2d");
+  if (!ctx || !hlCanvas) return;
+  ctx.clearRect(0, 0, hlCanvas.width, hlCanvas.height);
+  if (!highlightIds?.size) return;
+  // replay in board order: session strokes draw, every eraser punches (so later wipes still apply)
+  for (const s of [...acked, ...pending]) {
+    if (s.color === ERASER || highlightIds.has(s.id)) strokePath(ctx, s);
+  }
+};
+/** Set (or clear, with null) the stroke ids of the drawing being aimed at. */
+export const setHighlight = (ids: ReadonlySet<string> | null) => {
+  if (ids === highlightIds) return;
+  highlightIds = ids;
+  redrawHighlight();
+  scheduleRepaint();
+};
+
 const strokePath = (ctx: CanvasRenderingContext2D, s: Stroke) => {
   ctx.save();
   ctx.globalCompositeOperation = s.color === ERASER ? "destination-out" : "source-over";
@@ -134,6 +161,7 @@ const redrawInk = () => {
   for (const s of acked) strokePath(ctx, s);
   for (const s of pending) strokePath(ctx, s);
   if (active) strokePath(ctx, active);
+  if (highlightIds?.size) redrawHighlight(); // keep the highlight layer in sync (e.g. poll updates)
 };
 
 /** The overlay panel mirrors the board canvas whenever it repaints. */
@@ -160,7 +188,15 @@ export const drawBoard = () => {
     ctx.rect(0, 0, boardCanvas.width, boardCanvas.height);
     ctx.rect(TODO_RECT.x, TODO_RECT.y, TODO_RECT.w, TODO_RECT.h);
     ctx.clip("evenodd");
-    ctx.drawImage(inkCanvas, 0, 0);
+    if (highlightIds?.size && hlCanvas) {
+      // aiming at a drawing: everyone else's ink fades so that drawing reads clean
+      ctx.globalAlpha = 0.2;
+      ctx.drawImage(inkCanvas, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(hlCanvas, 0, 0);
+    } else {
+      ctx.drawImage(inkCanvas, 0, 0);
+    }
     ctx.restore();
   }
   // small live to-do list, upper-left

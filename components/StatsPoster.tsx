@@ -37,6 +37,12 @@ const ROWS: Row[] = [
   { label: "Strokes drawn, all time", site: c("strokes"), mine: "strokes" },
   { label: "Strokes on the board now", site: (s) => s.boardStrokes },
 
+  { section: "The Phone" },
+  { label: "Phones thrown", site: c("phoneThrows"), mine: "phoneThrows" },
+  { label: "Email buttons pressed", site: c("emailClicks"), mine: "emailClicks" },
+  { label: "Addresses copied", site: c("emailCopies"), mine: "emailCopies" },
+  { label: "Weeny Jump runs", site: c("weenyGames"), mine: "weenyGames" },
+
   { section: "Quests" },
   { label: "Quests completed", site: c("quests"), mine: "quests" },
   { label: "Grab a drink", site: c("quest:drink"), mine: "quest:drink" },
@@ -55,7 +61,6 @@ const ROWS: Row[] = [
   { label: "Fan chain pulls", site: c("fanPulls"), mine: "fanPulls" },
   { label: "Desk lifts", site: c("deskLifts"), mine: "deskLifts" },
   { label: "Naps taken", site: c("sleeps"), mine: "sleeps" },
-  { label: "Phones thrown", site: c("phoneThrows"), mine: "phoneThrows" },
   { label: "Fridge opens", site: c("fridgeOpens"), mine: "fridgeOpens" },
   { label: "Closet opens", site: c("closetOpens"), mine: "closetOpens" },
   { label: "Vibe changes", site: c("moodSwitches"), mine: "moodSwitches" },

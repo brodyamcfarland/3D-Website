@@ -1,9 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
 import { CLIENT_ID_RE, HofEntry, PlayerProfile } from "../../lib/profileShared";
 
-const HOF = "hof"; // HASH: clientId → JSON HofEntry (outfit snapshot at induction)
-const PROFILES = "profiles";
+const HOF = KEY.hof;
+const PROFILES = KEY.profiles;
 
 export const config = { api: { bodyParser: { sizeLimit: "4kb" } } };
 

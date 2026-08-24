@@ -93,10 +93,71 @@ export const MemeShades = () => (
   </>
 );
 
-/** Torso in the chosen top: plain tee color, the hawaiian print, or a bikini top over bare skin.
+/** Pullover hoodie: bulkier body, hood bunched behind the neck, kangaroo pocket and drawstrings. */
+const HoodieTorso = ({ skin }: { skin: AvatarSkin }) => {
+  const shade = darken(skin.topColor, 0.78);
+  return (
+    <group>
+      <mesh position={[0, 18, 2]}>
+        <boxGeometry args={[9.6, 12.2, 4.2]} />
+        <meshStandardMaterial color={skin.topColor} roughness={0.9} />
+      </mesh>
+      {/* the head faces -z, so the hood hangs at +z, behind it */}
+      <mesh position={[0, 25, 3.5]}>
+        <boxGeometry args={[8.8, 3.6, 3.4]} />
+        <meshStandardMaterial color={shade} roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 24.2, 2]}>
+        <boxGeometry args={[9, 1.4, 4.6]} />
+        <meshStandardMaterial color={shade} roughness={0.9} />
+      </mesh>
+      {/* front face sits at z -0.1; pocket, strings and hem ride just proud of it */}
+      <mesh position={[0, 15.2, -0.14]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[5.6, 3.2]} />
+        <meshStandardMaterial color={shade} roughness={0.9} />
+      </mesh>
+      {[-1.2, 1.2].map((x) => (
+        <mesh key={x} position={[x, 22.6, -0.14]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.35, 2.6]} />
+          <meshStandardMaterial color="#e9e6df" roughness={0.8} />
+        </mesh>
+      ))}
+      <mesh position={[0, 12.4, 2]}>
+        <boxGeometry args={[9.7, 1.2, 4.3]} />
+        <meshStandardMaterial color={shade} roughness={0.95} />
+      </mesh>
+    </group>
+  );
+};
+
+/** The plunge on the deep V: a triangle of bare chest, widest at the collar. */
+const DEEP_V_ROWS: [y: number, w: number][] = [
+  [23.3, 5.4],
+  [22.3, 4.3],
+  [21.3, 3.2],
+  [20.3, 2.1],
+  [19.45, 1.1],
+];
+
+/** Torso in the chosen top: plain tee colour, hoodie, deep V, the hawaiian print, or a bikini top.
  *  `hawaiianMap` overrides the print texture (a canvas rendering in its own WebGL context needs its own copy). */
 export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap?: CanvasTexture | null }) =>
-  skin.top === "bikini" ? (
+  skin.top === "hoodie" ? (
+    <HoodieTorso skin={skin} />
+  ) : skin.top === "deepv" ? (
+    <group>
+      <mesh position={[0, 18, 2]}>
+        <boxGeometry args={[9, 12, 3.6]} />
+        <meshStandardMaterial color={skin.topColor} />
+      </mesh>
+      {DEEP_V_ROWS.map(([y, w], i) => (
+        <mesh key={i} position={[0, y, 0.14]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[w, i === DEEP_V_ROWS.length - 1 ? 0.85 : 1.04]} />
+          <meshStandardMaterial color={skin.tone} />
+        </mesh>
+      ))}
+    </group>
+  ) : skin.top === "bikini" ? (
     <group>
       <mesh position={[0, 18, 2]}>
         <boxGeometry args={[9, 12, 3.6]} />
@@ -140,9 +201,34 @@ export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap
     </mesh>
   );
 
-/** Inner leg meshes for a leg pivot group: pants, short shorts + bare calves, or the Big Boys. */
-export const LegMeshes = ({ skin }: { skin: AvatarSkin }) =>
-  skin.legs === "baggy" ? (
+/** Inner leg meshes for a leg pivot group: pants, short shorts, the Big Boys, beach-boy or bikini. */
+export const LegMeshes = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap?: CanvasTexture | null }) =>
+  skin.legs === "beach" ? (
+    <>
+      {/* hawaiian board shorts (same print as the shirt) */}
+      <mesh position={[0, -2, 0]}>
+        <boxGeometry args={[4.4, 4.4, 4.4]} />
+        {hawaiianMap ?? hawaiianTex ? (
+          <meshStandardMaterial key="beach" map={hawaiianMap ?? hawaiianTex} />
+        ) : (
+          <meshStandardMaterial key="beachplain" color="#d1495b" />
+        )}
+      </mesh>
+      <mesh position={[0, -7.6, 0]}>
+        <boxGeometry args={[3.3, 7.2, 3.3]} />
+        <meshStandardMaterial color={skin.tone} />
+      </mesh>
+      {/* sandal: sole plus a toe strap (the foot points -z) */}
+      <mesh position={[0, -11.6, -0.4]}>
+        <boxGeometry args={[3.8, 0.8, 5]} />
+        <meshStandardMaterial color="#8a5a2b" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, -10.9, -1.7]}>
+        <boxGeometry args={[3.4, 0.7, 0.8]} />
+        <meshStandardMaterial color="#4a2f16" roughness={0.8} />
+      </mesh>
+    </>
+  ) : skin.legs === "baggy" ? (
     <>
       {/* Big Boys: JNCO-grade flare — narrow at the hip, enormous at the floor */}
       <mesh position={[0, -2.4, 0]}>
@@ -190,54 +276,113 @@ export const LegMeshes = ({ skin }: { skin: AvatarSkin }) =>
     </mesh>
   );
 
-/**
- * Solid knit beanie with a folded cuff. Outward-facing single-sided planes so it is
- * invisible from the camera inside the head but shows in mirrors and the builder preview.
- */
 const darken = (hex: string, f = 0.72) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgb(${Math.round(((n >> 16) & 255) * f)},${Math.round(((n >> 8) & 255) * f)},${Math.round((n & 255) * f)})`;
 };
 
+// The four faces of a band around the head, each an outward-facing single-sided plane. Anything
+// that wraps the head at eye level MUST be built this way: the first-person camera sits inside
+// the head, and back-face culling is what keeps headwear out of your own view.
+const SIDES: { rot: [number, number, number]; pos: (r: number, y: number) => [number, number, number] }[] = [
+  { rot: [0, 0, 0], pos: (r, y) => [0, y, r] },
+  { rot: [0, Math.PI, 0], pos: (r, y) => [0, y, -r] },
+  { rot: [0, Math.PI / 2, 0], pos: (r, y) => [r, y, 0] },
+  { rot: [0, -Math.PI / 2, 0], pos: (r, y) => [-r, y, 0] },
+];
+/** `only` limits the band to some faces (e.g. leaving the face open on the bat-cowl). */
+const Band = ({ w, h, y, color, roughness = 0.9, only }: { w: number; h: number; y: number; color: string; roughness?: number; only?: number[] }) => (
+  <>
+    {SIDES.map((s, i) =>
+      only && !only.includes(i) ? null : (
+        <mesh key={i} position={s.pos(w / 2, y)} rotation={s.rot}>
+          <planeGeometry args={[w, h]} />
+          <meshStandardMaterial color={color} roughness={roughness} />
+        </mesh>
+      ),
+    )}
+  </>
+);
+const HEAD_TOP = 4.02; // head is an 8-cube centred on the group origin
+/** flat lid closing the top of a band */
+const Lid = ({ w, y, color, roughness = 0.9 }: { w: number; y: number; color: string; roughness?: number }) => (
+  <mesh position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+    <planeGeometry args={[w, w]} />
+    <meshStandardMaterial color={color} roughness={roughness} />
+  </mesh>
+);
+
+/** Solid knit beanie with a folded cuff. */
 export const Beanie = ({ color = "#2b2b30" }: { color?: string }) => {
   const S = 8.5; // slightly bigger than the head (8)
   const H = 3.6; // how far the crown comes down the head
-  const TOP = 4.02; // head top is at +4
   const BRIM_H = 1.4; // folded cuff height
-  const CROWN = color;
-  const CUFF = darken(color); // slightly darker — reads as the fold
-  const crownY = TOP - H / 2 + 0.3;
-  const cuffY = TOP - H + 0.3 + BRIM_H / 2 - 0.15;
-  const sides: { rot: [number, number, number]; pos: (r: number, y: number) => [number, number, number] }[] = [
-    { rot: [0, 0, 0], pos: (r, y) => [0, y, r] },
-    { rot: [0, Math.PI, 0], pos: (r, y) => [0, y, -r] },
-    { rot: [0, Math.PI / 2, 0], pos: (r, y) => [r, y, 0] },
-    { rot: [0, -Math.PI / 2, 0], pos: (r, y) => [-r, y, 0] },
-  ];
   return (
     <group>
-      {/* crown top */}
-      <mesh position={[0, TOP + 0.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[S, S]} />
-        <meshStandardMaterial color={CROWN} roughness={0.95} />
-      </mesh>
-      {/* crown sides */}
-      {sides.map((s, i) => (
-        <mesh key={i} position={s.pos(S / 2, crownY)} rotation={s.rot}>
-          <planeGeometry args={[S, H]} />
-          <meshStandardMaterial color={CROWN} roughness={0.95} />
-        </mesh>
-      ))}
+      <Lid w={S} y={HEAD_TOP + 0.3} color={color} roughness={0.95} />
+      <Band w={S} h={H} y={HEAD_TOP - H / 2 + 0.3} color={color} roughness={0.95} />
       {/* folded cuff: a touch proud of the crown, all the way around */}
-      {sides.map((s, i) => (
-        <mesh key={`c${i}`} position={s.pos(S / 2 + 0.3, cuffY)} rotation={s.rot}>
-          <planeGeometry args={[S + 0.6, BRIM_H]} />
-          <meshStandardMaterial color={CUFF} roughness={0.9} />
-        </mesh>
-      ))}
+      <Band w={S + 0.6} h={BRIM_H} y={HEAD_TOP - H + 0.3 + BRIM_H / 2 - 0.15} color={darken(color)} />
     </group>
   );
 };
+
+const TOQUE = "#f6f5f1";
+/** Chef's toque: stiff band around the head, puffy crown mushrooming above it. */
+export const ChefHat = () => (
+  <group>
+    <Band w={8.5} h={1.8} y={3.4} color={TOQUE} roughness={0.85} />
+    {/* the puff sits entirely above the head, so plain boxes are safe from the inside camera */}
+    <mesh position={[0, 5.3, 0]}>
+      <boxGeometry args={[7.6, 2.2, 7.6]} />
+      <meshStandardMaterial color={TOQUE} roughness={0.85} />
+    </mesh>
+    <mesh position={[0, 7.5, 0]}>
+      <boxGeometry args={[9.2, 2.6, 9.2]} />
+      <meshStandardMaterial color={TOQUE} roughness={0.85} />
+    </mesh>
+    <mesh position={[0, 9.5, 0]}>
+      <boxGeometry args={[8, 1.8, 8]} />
+      <meshStandardMaterial color={TOQUE} roughness={0.85} />
+    </mesh>
+  </group>
+);
+
+const COWL = "#23252b";
+/** Bat-cowl: helmet over the head with white eye slits and two tall ears; chin and mouth stay bare. */
+export const BatCowl = () => (
+  <group>
+    <Lid w={8.6} y={HEAD_TOP + 0.16} color={COWL} roughness={0.55} />
+    {/* back + both sides run full depth; the face (index 1) is a shorter brow so the mouth shows */}
+    <Band w={8.6} h={5.4} y={1.5} color={COWL} roughness={0.55} only={[0, 2, 3]} />
+    <Band w={8.6} h={4.6} y={1.9} color={COWL} roughness={0.55} only={[1]} />
+    {/* eye slits, just proud of the brow (they replace the eyes, which the cowl now hides) */}
+    {[-1.8, 1.8].map((x) => (
+      <mesh key={x} position={[x, 0.6, -4.36]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[1.7, 0.95]} />
+        <meshStandardMaterial color="#e8f6ff" emissive="#cfe9f7" emissiveIntensity={0.35} />
+      </mesh>
+    ))}
+    {/* ears: two tapered stacks, above the head so solid boxes are fine */}
+    {[-2.4, 2.4].map((x) => (
+      <group key={x} position={[x, 0, 0.6]}>
+        <mesh position={[0, 5.1, 0]}>
+          <boxGeometry args={[1.2, 2, 1.3]} />
+          <meshStandardMaterial color={COWL} roughness={0.55} />
+        </mesh>
+        <mesh position={[0, 6.8, 0]}>
+          <boxGeometry args={[0.7, 1.9, 0.8]} />
+          <meshStandardMaterial color={COWL} roughness={0.55} />
+        </mesh>
+      </group>
+    ))}
+  </group>
+);
+
+/** Whatever is on this character's head. One place, so the rig, the preview and the
+ *  Hall of Fame trophies can never drift apart when a hat is added. */
+export const HatMesh = ({ skin }: { skin: AvatarSkin }) =>
+  skin.hat === "beanie" ? <Beanie color={skin.hatColor} /> : skin.hat === "chef" ? <ChefHat /> : skin.hat === "batman" ? <BatCowl /> : null;
 
 /** Static full-body character in a given outfit — feet at y=0, ~32.5 tall, faces -z.
  *  Used by the builder preview and the Hall of Fame trophies.
@@ -261,11 +406,38 @@ export const AvatarFigure = ({
         <boxGeometry args={[8, 8, 8]} />
         <meshStandardMaterial color={skin.tone} />
       </mesh>
+      {/* headwear reduced to its silhouette — that's all that reads at trophy scale */}
       {skin.hat === "beanie" && (
         <mesh position={[0, 33.2, 0]}>
           <boxGeometry args={[8.5, 2.2, 8.5]} />
           <meshStandardMaterial color={skin.hatColor} />
         </mesh>
+      )}
+      {skin.hat === "chef" && (
+        <>
+          <mesh position={[0, 32.4, 0]}>
+            <boxGeometry args={[8.5, 1.8, 8.5]} />
+            <meshStandardMaterial color={TOQUE} />
+          </mesh>
+          <mesh position={[0, 35.5, 0]}>
+            <boxGeometry args={[9.2, 4.6, 9.2]} />
+            <meshStandardMaterial color={TOQUE} />
+          </mesh>
+        </>
+      )}
+      {skin.hat === "batman" && (
+        <>
+          <mesh position={[0, 30, 0]}>
+            <boxGeometry args={[8.6, 5.4, 8.6]} />
+            <meshStandardMaterial color={COWL} />
+          </mesh>
+          {[-2.4, 2.4].map((x) => (
+            <mesh key={x} position={[x, 34.5, 0.6]}>
+              <boxGeometry args={[1.2, 4, 1.3]} />
+              <meshStandardMaterial color={COWL} />
+            </mesh>
+          ))}
+        </>
       )}
       {skin.shades && (
         <mesh position={[0, 29.6, -4.06]} rotation={[0, Math.PI, 0]}>
@@ -274,9 +446,15 @@ export const AvatarFigure = ({
         </mesh>
       )}
       <mesh position={[0, 18, 2]}>
-        <boxGeometry args={[9, 12, 3.6]} />
+        <boxGeometry args={[skin.top === "hoodie" ? 9.6 : 9, 12, skin.top === "hoodie" ? 4.2 : 3.6]} />
         <meshStandardMaterial color={skin.top === "hawaiian" ? "#d1495b" : skin.top === "bikini" ? skin.tone : skin.topColor} />
       </mesh>
+      {skin.top === "hoodie" && (
+        <mesh position={[0, 25, 3.5]}>
+          <boxGeometry args={[8.8, 3.6, 3.4]} />
+          <meshStandardMaterial color={darken(skin.topColor, 0.78)} />
+        </mesh>
+      )}
       {skin.top === "bikini" && (
         <mesh position={[0, 21, 2]}>
           <boxGeometry args={[9.2, 2.4, 3.8]} />
@@ -285,16 +463,22 @@ export const AvatarFigure = ({
       )}
       {[-2.4, 2.4].map((x) => (
         <group key={x} position={[x, 12, 2]} rotation={seated ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
-          {skin.legs === "shorts" || skin.legs === "bikini" ? (
+          {skin.legs === "shorts" || skin.legs === "bikini" || skin.legs === "beach" ? (
             <>
               <mesh position={[0, skin.legs === "bikini" ? -1.2 : -2.2, 0]}>
                 <boxGeometry args={[4.1, skin.legs === "bikini" ? 2.4 : 4.4, 4.1]} />
-                <meshStandardMaterial color={skin.legsColor} />
+                <meshStandardMaterial color={skin.legs === "beach" ? "#d1495b" : skin.legsColor} />
               </mesh>
               <mesh position={[0, -8, 0]}>
                 <boxGeometry args={[3.4, 8, 3.4]} />
                 <meshStandardMaterial color={skin.tone} />
               </mesh>
+              {skin.legs === "beach" && (
+                <mesh position={[0, -11.6, -0.4]}>
+                  <boxGeometry args={[3.8, 0.8, 5]} />
+                  <meshStandardMaterial color="#8a5a2b" />
+                </mesh>
+              )}
             </>
           ) : (
             <mesh position={[0, -6, 0]}>
@@ -328,13 +512,13 @@ export const AvatarFigure = ({
         <planeGeometry args={[3, 0.5]} />
         <meshStandardMaterial color="#7a3b2e" />
       </mesh>
-      {skin.hat === "beanie" && <Beanie color={skin.hatColor} />}
+      <HatMesh skin={skin} />
       {skin.shades && <MemeShades />}
     </group>
     <TorsoMesh skin={skin} hawaiianMap={hawaiianMap} />
     {[-2.4, 2.4].map((x) => (
       <group key={x} position={[x, 12, 2]} rotation={seated ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
-        <LegMeshes skin={skin} />
+        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
       </group>
     ))}
     {[-6.6, 6.6].map((x) => (

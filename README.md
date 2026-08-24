@@ -25,7 +25,6 @@ npm run assets   # regenerate textures (see below)
 
 Source images live in `assets-src/` (4K PBR set, screenshots, hero, LinkedIn logo); the folder is git-ignored and **not served**. Generated outputs in `public/textures/` are committed, so a fresh clone works without it. `npm run assets` (`scripts/generate-assets.mjs`) writes optimised files into `public/textures/`:
 
-- `ball/*_1k.jpg` (phones) and `*_2k.jpg` (desktop) instead of four 4K JPGs (~36 MB → ~0.8 MB)
 - `skills/*.png` and `contact/*.png` logo spheres generated from `simple-icons`
 - `projects/*.jpg` 512×768 cards — resized screenshots, or generated title cards for projects without one
 

@@ -1,7 +1,7 @@
 import { useProgress } from "@react-three/drei";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { IconType } from "react-icons";
 import {
   TbArrowDown,
@@ -9,20 +9,25 @@ import {
   TbArrowsMove,
   TbChevronDown,
   TbChevronUp,
+  TbCrown,
   TbKeyboard,
   TbMaximize,
   TbBallBasketball,
   TbBottle,
   TbBrandGithub,
+  TbBrandLinkedin,
+  TbBrandX,
   TbDeviceLaptop,
-  TbCheck,
   TbExternalLink,
   TbEye,
   TbEyeOff,
   TbHandClick,
   TbHandFinger,
   TbHome,
+  TbInfoCircle,
   TbLock,
+  TbMail,
+  TbMapPin,
   TbMoon,
   TbMouse,
   TbBulb,
@@ -39,15 +44,17 @@ import {
 } from "react-icons/tb";
 import { SLEEP_FADE_MS, useDayNight } from "../lib/daynight";
 import { fullscreenSupported, toggleFullscreen } from "../lib/fullscreen";
-import { chargeLevel, input } from "../lib/input";
-import { navLinks, profile, projects } from "../lib/portfolio";
+import { nextQuest, questPosition, UNITS_TO_M } from "../lib/compass";
+import { chargeLevel, input, playerPos, playerView } from "../lib/input";
+import { contacts, EMAIL_HREF, navLinks, PORTFOLIO_URL, profile, projects } from "../lib/portfolio";
 import { player, setViewing, useViewing } from "../lib/player";
 import { useInducted } from "../lib/hof";
-import { loadProfile, useEditingCharacter, useProfileStatus } from "../lib/profile";
+import { loadProfile, useEditingCharacter, useProfile, useProfileStatus } from "../lib/profile";
 import { useQuality } from "../lib/quality";
-import { type QuestId, questAvailable, useQuests } from "../lib/quests";
+import { availableIn, type QuestId, resetQuests, useQuests } from "../lib/quests";
+import AvatarFace from "./AvatarFace";
 import CharacterGate from "./CharacterGate";
-import EmailPanel from "./EmailPanel";
+import PhonePanel from "./PhonePanel";
 import TouchControls from "./TouchControls";
 import WhiteboardPanel from "./WhiteboardPanel";
 
@@ -89,45 +96,83 @@ const QUEST_ICONS: Record<QuestId, IconType> = {
   fan: TbWind,
 };
 
+/** What the quest log becomes once every quest is done: a gold crown, permanently. Quest progress
+ *  persists per device, so this is what a returning Hall of Famer sees from then on — no log, no
+ *  counter, nothing left to track. */
+const HallOfFamerBadge = () => (
+  <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-[#d4af37]/50 bg-black/70 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md">
+    <TbCrown size={18} className="shrink-0 text-[#d4af37]" />
+    <span className="text-[11px] font-semibold uppercase tracking-widest text-[#d4af37] md:text-xs">Hall of Famer</span>
+  </div>
+);
+
 const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   const quests = useQuests();
   const done = quests.filter((q) => q.done).length;
+  // Finished quests drop off the list — only what's left to do is shown. The counter in the
+  // header still tracks the total, so progress is visible without the clutter.
+  const todo = quests.filter((q) => !q.done);
+  // The CURRENT quest (first undone one that's actually doable) gets the big card with its
+  // description; everything else stays a slim one-liner so the log doesn't swallow the screen.
+  const current = todo.find((q) => availableIn(quests, q.id));
   // Expanded by default; the header collapses it. On phones the collapse is session-only (never persisted) so
   // every visit starts with the full list on screen — no digging through the UI to find it.
   const [open, toggle] = useToggle("quests", true, !compact);
+  // ping whenever the done count goes up (skipping the count restored from localStorage on load)
+  const [ping, setPing] = useState(false);
+  const prevDone = useRef<number | null>(null);
+  useEffect(() => {
+    const was = prevDone.current;
+    prevDone.current = done;
+    if (was === null || done <= was) return;
+    setPing(true);
+    const t = setTimeout(() => setPing(false), 1100);
+    return () => clearTimeout(t);
+  }, [done]);
+  // every quest done → the log retires for good and the crown takes its place
+  if (!todo.length) return <HallOfFamerBadge />;
   return (
-    <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-44 md:w-56"} ${card}`}>
+    <div
+      className={`pointer-events-auto text-xs transition-shadow duration-300 md:text-sm ${compact && !open ? "w-auto" : "w-48 md:w-64"} ${card} ${
+        ping ? "ring-2 ring-[#4ec2e2] shadow-[0_0_22px_rgba(78,194,226,0.55)]" : "ring-0"
+      }`}
+    >
       <button onClick={toggle} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-white/5">
         <span className="flex items-center gap-1.5 font-semibold uppercase tracking-widest text-[#4ec2e2]">
-          <TbTarget size={15} /> Quests
+          <TbTarget size={15} className={ping ? "animate-spin" : ""} /> Quests
         </span>
         <span className="flex items-center gap-2">
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-gray-300">
+          <span className={`rounded-full px-2 py-0.5 text-[11px] transition-colors ${ping ? "bg-[#4ec2e2] font-bold text-black" : "bg-white/10 text-gray-300"}`}>
             {done}/{quests.length}
           </span>
           {open ? <TbChevronUp size={15} /> : <TbChevronDown size={15} />}
         </span>
       </button>
       {open && (
-        <ul className="space-y-1 border-t border-white/10 px-2.5 py-1.5">
-          {quests.map((q) => {
+        <ul className="space-y-1 border-t border-white/10 px-2 py-1.5">
+          {todo.map((q) => {
             const Icon = QUEST_ICONS[q.id];
-            const active = !q.done && questAvailable(q.id); // current ordered quest + the always-available ones
+            const unlocked = availableIn(quests, q.id); // current ordered quest + the always-available ones
+            if (q.id === current?.id)
+              return (
+                <li key={q.id} className="rounded-xl bg-[#4ec2e2]/10 p-2 ring-1 ring-[#4ec2e2]/40">
+                  <div className="flex items-center gap-2 text-gray-100">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[#4ec2e2]">
+                      <Icon size={17} />
+                    </span>
+                    <span className="text-[13px] font-semibold leading-tight md:text-[15px]">{q.title}</span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-snug text-gray-300 md:text-xs">{q.desc}</p>
+                </li>
+              );
             return (
-              <li key={q.id} className={`flex items-center gap-2 ${q.done ? "text-gray-500" : active ? "text-gray-100" : "text-gray-100 opacity-40"}`}>
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                    q.done ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : active ? "bg-white/10 text-gray-200 ring-1 ring-[#4ec2e2]/60" : "bg-white/10 text-gray-200"
-                  }`}
-                >
-                  {q.done ? <TbCheck size={15} /> : <Icon size={15} />}
+              <li key={q.id} className={`flex items-center gap-2 text-[11px] md:text-xs ${unlocked ? "text-gray-200" : "text-gray-200 opacity-40"}`}>
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/10 text-gray-200">
+                  <Icon size={13} />
                 </span>
-                <span className={q.done ? "line-through" : ""}>
-                  {q.title}
-                  {q.hint && <span className="text-gray-400"> ({q.hint})</span>}
-                </span>
+                <span>{q.title}</span>
                 {/* gated: the quests ahead of this one haven't been done yet */}
-                {!q.done && !active && <TbLock size={13} className="ml-auto shrink-0 text-gray-400" aria-label="locked" />}
+                {!unlocked && <TbLock size={12} className="ml-auto shrink-0 text-gray-400" aria-label="locked" />}
               </li>
             );
           })}
@@ -136,6 +181,22 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
     </div>
   );
 };
+
+/** DEV ONLY: wipe this device's quest progress so the run can be replayed — the log comes back
+ *  and the Hall of Famer crown goes away. Lives outside QuestLog because QuestLog is gone once
+ *  everything is done, which is exactly when you want this. `process.env.NODE_ENV` is inlined at
+ *  build time, so a production bundle drops the button (and this whole component) entirely. */
+const IS_DEV = process.env.NODE_ENV === "development";
+
+const DevResetQuests = () => (
+  <button
+    onClick={() => resetQuests()}
+    title="Development only — resets quest progress on this device"
+    className="pointer-events-auto flex items-center gap-1.5 self-start rounded-xl border border-dashed border-amber-400/70 bg-amber-400/15 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-widest text-amber-300 transition hover:bg-amber-400/30"
+  >
+    <TbRefresh size={14} /> Dev · Reset Quests
+  </button>
+);
 
 const Key = ({ children }: { children: ReactNode }) => (
   <kbd className="rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gray-100 md:text-[11px]">{children}</kbd>
@@ -193,6 +254,100 @@ const useToggle = (key: string, fallback: boolean, persist = true): [boolean, ()
     () => fallback,
   );
   return [v, () => setToggle(key, !readToggle(key, fallback, persist), persist)];
+};
+
+/**
+ * Top-centre compass: just the needle, lying flat in 3D (CSS perspective + rotateX), pointing at
+ * the current quest's target with the distance underneath.
+ *
+ * The rotation and the distance text are written straight to the DOM each frame — React only
+ * re-renders when the tracked quest changes, so nothing reconciles at 60fps.
+ */
+const ARRIVED = 3.2; // world units — close enough that "here" beats a distance
+const DEG = 180 / Math.PI;
+/** Fat 8-bit arrow as [y, x, width] pixel rows on a 16x16 grid: 6 rows of head, then a stubby shaft. */
+const NEEDLE_PX: [number, number, number][] = [
+  [1, 6, 4],
+  [2, 5, 6],
+  [3, 4, 8],
+  [4, 3, 10],
+  [5, 2, 12],
+  [6, 1, 14],
+  [7, 5, 6],
+  [8, 5, 6],
+  [9, 5, 6],
+  [10, 5, 6],
+  [11, 5, 6],
+  [12, 5, 6],
+];
+const Compass = () => {
+  const { isTouch } = useQuality();
+  const quests = useQuests();
+  const quest = nextQuest(quests);
+  const questId = quest?.id;
+  const needle = useRef<HTMLDivElement>(null);
+  const dist = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!questId) return;
+    let raf = 0;
+    let shownText = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const target = questPosition(questId);
+      if (!target || !needle.current) return;
+      const dx = target.x - playerPos.x;
+      const dz = target.z - playerPos.z;
+      // camera basis: forward = (-sin yaw, -cos yaw), right = (cos yaw, -sin yaw)
+      const y = playerView.yaw;
+      const fwd = -dx * Math.sin(y) - dz * Math.cos(y);
+      const right = dx * Math.cos(y) - dz * Math.sin(y);
+      const d = Math.hypot(dx, dz);
+      // the target's bearing from straight ahead
+      needle.current.style.transform = `rotate(${Math.atan2(right, fwd) * DEG}deg)`;
+      needle.current.style.opacity = d < ARRIVED ? "0.4" : "1";
+      const text = d < ARRIVED ? "here" : `${(d * UNITS_TO_M).toFixed(1)} m`;
+      if (text !== shownText && dist.current) {
+        shownText = text;
+        dist.current.textContent = text;
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [questId]);
+  if (!quest) return null;
+  return (
+    // touch: down in the gap between the joystick and the button stack, clear of the quest log and
+    // nav that crowd the top of a phone screen. Desktop: top centre.
+    <div
+      className={`pointer-events-none absolute left-1/2 z-10 flex -translate-x-1/2 flex-col items-center ${
+        isTouch ? "bottom-6 origin-bottom scale-90" : "top-2 origin-top scale-90 md:top-4 md:scale-100"
+      }`}
+    >
+      <div style={{ perspective: "260px" }}>
+        {/* the needle alone, tipped back so it reads as lying flat in front of you */}
+        <div className="relative h-16 w-16" style={{ transform: "rotateX(58deg)" }}>
+          <div ref={needle} className="absolute inset-0" style={{ willChange: "transform" }}>
+            <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="h-full w-full" aria-hidden>
+              {/* every row dilated by 1px makes the dark outline the fill then sits inside */}
+              {NEEDLE_PX.map(([y, x, w], i) => (
+                <rect key={`o${i}`} x={x - 1} y={y - 1} width={w + 2} height={3} fill="#08111d" />
+              ))}
+              {NEEDLE_PX.map(([y, x, w], i) => (
+                <rect key={`f${i}`} x={x} y={y} width={w} height={1} fill="#4ec2e2" />
+              ))}
+              {/* one lighter column down the left edge — cheap 8-bit shading */}
+              {NEEDLE_PX.map(([y, x], i) => (
+                <rect key={`h${i}`} x={x} y={y} width={1} height={1} fill="#a8e9fb" />
+              ))}
+            </svg>
+          </div>
+        </div>
+      </div>
+      <span ref={dist} className="-mt-1 font-mono text-[11px] font-semibold text-[#4ec2e2] [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:text-xs">
+        …
+      </span>
+    </div>
+  );
 };
 
 const Controls = () => {
@@ -264,6 +419,61 @@ const ProjectCard = ({ p, big }: { p: (typeof projects)[number]; big?: boolean }
   </li>
 );
 
+/** Icon per contact id in lib/portfolio — the 3-D room uses the textures, the HUD uses these. */
+const CONTACT_ICONS: Record<string, IconType> = {
+  github: TbBrandGithub,
+  linkedin: TbBrandLinkedin,
+  x: TbBrandX,
+};
+
+const linkRow = "flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-100 transition hover:border-[#4ec2e2]/50 hover:bg-white/10";
+
+/** "About" popup behind the nav's info button: who built the room, and where to find him.
+ *  This is where the old always-on name card in the corner went — the HUD corner now belongs
+ *  to the visitor's own character. */
+const AboutPanel = ({ onClose }: { onClose: () => void }) => (
+  <div className="pointer-events-auto absolute inset-0 z-20 flex items-center justify-center bg-black/40 p-3 backdrop-blur-[2px] md:p-4" onClick={onClose}>
+    <div className={`max-h-[88dvh] w-full max-w-sm overflow-y-auto ${card}`} onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-wide">
+          <TbInfoCircle className="text-[#4ec2e2]" /> About
+        </h2>
+        <button onClick={onClose} className="flex items-center gap-1 rounded-xl px-3 py-2 text-sm text-gray-200 hover:bg-white/10">
+          <TbX size={18} /> Close
+        </button>
+      </div>
+      <div className="flex items-center gap-3 px-4 pt-4">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/textures/ui/hero.png" alt="" className="h-14 w-14 shrink-0 rounded-full border border-[#4ec2e2]/60 object-cover" />
+        <div>
+          <p className="text-base font-semibold leading-tight tracking-wide">{profile.name}</p>
+          <p className="text-[10px] uppercase tracking-widest text-[#4ec2e2]">{profile.title}</p>
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-400">
+            <TbMapPin size={12} /> {profile.location}
+          </p>
+        </div>
+      </div>
+      <p className="px-4 pt-3 text-xs leading-relaxed text-gray-400">This room is a portfolio, built with Next.js, React Three Fiber and Three.js.</p>
+      <div className="flex flex-col gap-2 p-4">
+        {contacts.map((c) => {
+          const Icon = CONTACT_ICONS[c.id] ?? TbExternalLink;
+          return (
+            <a key={c.id} href={c.href} target="_blank" rel="noopener noreferrer" className={linkRow}>
+              <Icon size={18} className="text-[#4ec2e2]" /> {c.label}
+            </a>
+          );
+        })}
+        <a href={EMAIL_HREF} className={linkRow}>
+          <TbMail size={18} className="text-[#4ec2e2]" /> Email
+        </a>
+        <a href={PORTFOLIO_URL} target="_blank" rel="noopener noreferrer" className={linkRow}>
+          <TbExternalLink size={18} className="text-[#4ec2e2]" /> 2-D Site
+        </a>
+      </div>
+    </div>
+  </div>
+);
+
 const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
   const { isTouch } = useQuality();
   const featured = projects.filter((p) => p.featured);
@@ -317,6 +527,8 @@ const Hud = ({ loading }: Props) => {
   const { asleep, night } = useDayNight();
   const viewing = useViewing();
   const [uiOn, toggleUi] = useToggle("hud", true);
+  const [about, setAbout] = useState(false);
+  const me = useProfile();
   const inducted = useInducted();
   const [showInducted, setShowInducted] = useState(false);
   useEffect(() => {
@@ -355,20 +567,21 @@ const Hud = ({ loading }: Props) => {
     <>
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
         <div className={`flex flex-col gap-2 ${uiOn ? "" : "hidden"}`}>
-          <div className={`pointer-events-auto flex items-center gap-3 px-3 py-2 ${isTouch ? "hidden" : ""} ${card}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/textures/ui/hero.png" alt="" className="h-10 w-10 rounded-full border border-[#4ec2e2]/60 object-cover" />
-            <div>
-              <p className="text-sm font-semibold leading-tight tracking-wide md:text-base">{profile.name}</p>
-              <p className={`text-[10px] uppercase tracking-widest text-[#4ec2e2] ${isTouch ? "hidden" : ""}`}>{profile.title}</p>
+          {/* the visitor's own character — the site owner's card moved into the About panel */}
+          {me && (
+            <div className={`pointer-events-auto flex items-center gap-2.5 px-2.5 py-1.5 md:gap-3 md:px-3 md:py-2 ${card}`}>
+              <AvatarFace skin={me.skin} className="h-8 w-8 shrink-0 rounded-xl border border-[#4ec2e2]/60 bg-black/30 md:h-10 md:w-10" />
+              <p className="truncate text-xs font-semibold leading-tight tracking-wide md:text-base">{me.name}</p>
             </div>
-          </div>
+          )}
           <QuestLog compact={isTouch} />
+          {IS_DEV && <DevResetQuests />}
         </div>
         <nav className={`pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 p-1 text-xs md:text-sm sm:gap-1 ${card}`}>
           {navLinks.map((l) => {
             const activeLink = !l.external && router.pathname === l.href;
-            if (isTouch && activeLink) return null;
+            // on touch: no self-link, and no "2-D Site" button — walking to the door covers leaving
+            if (isTouch && (activeLink || l.external)) return null;
             const cls = `flex items-center gap-1.5 rounded-xl px-2 py-1.5 transition sm:px-2.5 ${activeLink ? "bg-[#4ec2e2]/20 text-[#4ec2e2]" : "text-gray-200 hover:bg-white/10"}`;
             return l.external ? (
               <a key={l.href} href={l.href} className={cls}>
@@ -380,7 +593,15 @@ const Hud = ({ loading }: Props) => {
               </Link>
             );
           })}
-          <span className="mx-1 h-5 w-px bg-white/10" />
+          {/* on touch both nav links are filtered out above — no stray divider */}
+          {!isTouch && <span className="mx-1 h-5 w-px bg-white/10" />}
+          <button
+            onClick={() => setAbout(true)}
+            className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
+            title={`About ${profile.name}`}
+          >
+            <TbInfoCircle size={16} />
+          </button>
           <button
             onClick={toggleUi}
             className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
@@ -403,9 +624,12 @@ const Hud = ({ loading }: Props) => {
         </nav>
       </header>
 
+      {uiOn && !gateOpen && !viewing && <Compass />}
+
       {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
       {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}
-      {viewing === "email" && <EmailPanel onClose={() => setViewing(null)} />}
+      {viewing === "phone" && <PhonePanel onClose={() => setViewing(null)} />}
+      {about && <AboutPanel onClose={() => setAbout(false)} />}
 
       {gateOpen && <CharacterGate />}
 

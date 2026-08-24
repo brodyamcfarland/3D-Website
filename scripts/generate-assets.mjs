@@ -1,5 +1,4 @@
 // Generates mobile-friendly textures. Run: npm run assets
-// - Ball PBR set: 1k (mobile) + 2k (desktop) JPG from the 4k source files
 // - Skill / contact logo spheres from simple-icons (512px PNG, dark disc)
 // - Project cards: resized screenshots + generated title cards for projects without one
 import sharp from "sharp";
@@ -8,38 +7,14 @@ import { mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const PUB = "public";
+const SRC = "assets-src";
 const out = (p) => {
   const d = join(PUB, p);
   mkdirSync(d, { recursive: true });
   return d;
 };
 
-// ---------- 1. Ball PBR textures ----------
-const SRC = "assets-src";
-const pbr = [
-  ["slab_tiles_diff_4k.jpg", "diff"],
-  ["slab_tiles_nor_gl_4k.jpg", "nor"],
-  ["slab_tiles_arm_4k.jpg", "arm"],
-];
-const ballDir = out("textures/ball");
-for (const [file, name] of pbr) {
-  const src = join(SRC, file);
-  if (!existsSync(src)) {
-    console.warn("missing", src);
-    continue;
-  }
-  for (const [size, tag] of [
-    [1024, "1k"],
-    [2048, "2k"],
-  ]) {
-    await sharp(src)
-      .resize(size, size)
-      .jpeg({ quality: 78, mozjpeg: true })
-      .toFile(join(ballDir, `${name}_${tag}.jpg`));
-  }
-}
-
-// ---------- 2. Logo spheres ----------
+// ---------- Logo spheres ----------
 const logo = async (icon, file, { bg = "#0f172a", fg } = {}) => {
   const color = fg ?? `#${icon.hex}`;
   // dark hex logos get a light foreground so they read on the dark disc
@@ -89,7 +64,6 @@ for (const [name, icon] of Object.entries(skills)) await logo(icon, join(skillsD
 const contactDir = out("textures/contact");
 await logo(icons.siGithub, join(contactDir, "github.png"));
 await logo(icons.siX, join(contactDir, "x.png"));
-await logo(icons.siGmail, join(contactDir, "email.png"));
 // simple-icons no longer ships LinkedIn; resize the existing asset onto the same layout
 if (existsSync(join(SRC, "linkedin.png"))) {
   // The source has a grey backdrop; crop to the round "in" badge (measured bounds) and mask it to a circle.

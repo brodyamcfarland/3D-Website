@@ -77,5 +77,14 @@ export const claimHallOfFame = async () => {
   }
 };
 
+/** Restyle an already-enshrined trophy after a wardrobe change. The server does the same on
+ *  save (see pages/api/profile.ts), so this is just the instant local echo — the CDN caches
+ *  /api/hof for ~30s, and waiting that out to see your own new outfit would feel broken. */
+export const updateHofLook = (clientId: string, name: string, skin: HofEntry["skin"]) => {
+  if (!entries.some((e) => e.clientId === clientId)) return;
+  entries = entries.map((e) => (e.clientId === clientId ? { ...e, name, skin } : e));
+  emit();
+};
+
 export const useHof = () => useSyncExternalStore(subscribe, () => entries, () => entries);
 export const useInducted = () => useSyncExternalStore(subscribe, () => inducted, () => inducted);

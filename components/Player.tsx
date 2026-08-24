@@ -1,18 +1,18 @@
 import { useSphere } from "@react-three/cannon";
-import { Gltf, useTexture } from "@react-three/drei";
+import { useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRouter } from "next/router";
 import { Dispatch, SetStateAction, useCallback, useEffect, useRef } from "react";
 import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from "three";
 import { cursor } from "../lib/desk";
-import { beginCharge, chargeLevel, input, playerPos, releaseThrow } from "../lib/input";
+import { beginCharge, chargeLevel, input, playerPos, playerView, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
 import { getViewing, player, setViewing, viewTarget } from "../lib/player";
 import { useProfile } from "../lib/profile";
 import { DEFAULT_SKIN } from "../lib/profileShared";
 import { recordBasket } from "../lib/score";
 import { completeQuest } from "../lib/quests";
-import { Beanie, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
+import { HatMesh, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
 import { go } from "../lib/navigate";
 import { targets } from "../lib/portfolio";
 import { toggleFullscreen } from "../lib/fullscreen";
@@ -23,6 +23,7 @@ import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
 import { DESK_MOUSE } from "./Desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import { PHONE_SCALE } from "./Phone";
+import PhoneModel from "./PhoneModel";
 import { DOOR_X, HALF } from "./Room";
 
 interface Props {
@@ -37,14 +38,15 @@ const GROUP_BALL = 4;
 const PLAYER_R = 10; // physics sphere radius
 const EYE = 29; // eye height above the floor
 const WALK = 80;
-const JUMP = 45;
+const JUMP = 64; // tuned to the -120 gravity in Scene.tsx (same apex height as 45 was at -60, half the hang time)
 const CROUCH_DROP = 11; // how far the eye drops when crouching
 const LOOK = 0.0022;
 const TOUCH_LOOK = 0.005;
 
 export const BALL_R = 3.5;
-const THROW_MIN = 60; // release with no charge
-const THROW_MAX = 190; // fully charged
+// throw speeds scale with sqrt(gravity): same range as the old 60/190 at -60 gravity, much flatter faster arcs
+const THROW_MIN = 85; // release with no charge
+const THROW_MAX = 265; // fully charged
 const BALL_START: [number, number, number] = [TABLE_X, TABLE_H + BALL_R + 1, TABLE_Z]; // resting on the side table
 
 // scratch vectors reused every frame (module scope so the frame loop may mutate them)
@@ -143,7 +145,7 @@ const Avatar = ({
       {/* phone, shown while held: pinned in front of the camera (positioned every frame in root space) */}
       <group ref={phone} visible={false}>
         <group position={[-(2 * PHONE_SCALE) / 14, -(19 * PHONE_SCALE) / 14, 0]}>
-          <Gltf src="/models/phone.gltf" scale={PHONE_SCALE} />
+          <PhoneModel scale={PHONE_SCALE} />
         </group>
       </group>
       {/* head: y 24..32 — the camera sits inside it; back-face culling keeps it out of the first-person view */}
@@ -153,7 +155,7 @@ const Avatar = ({
           <meshStandardMaterial color={skin} />
         </mesh>
         {/* Every feature is a single-sided plane facing outward, so nothing renders from inside the head. */}
-        {look.hat === "beanie" && <Beanie color={look.hatColor} />}
+        <HatMesh skin={look} />
 
         {/* eyes + mouth on the front face (-z) */}
         {[-1.8, 1.8].map((ex, i) => (
@@ -551,6 +553,7 @@ const Player = ({ setLoading }: Props) => {
     // camera follows the body
     const p = pos.current;
     playerPos.copy(p);
+    playerView.yaw = yaw.current;
     cam.position.set(p.x, p.y - PLAYER_R + EYE - drop + (moving ? Math.sin(bob.current * 2) * 0.6 : 0), p.z);
     cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
     if (viewTarget) {
@@ -598,7 +601,7 @@ const Player = ({ setLoading }: Props) => {
         .clone()
         .add(tmpDir.multiplyScalar(10))
         .add(new Vector3(0, 3.2, 0));
-      setPrompt(q.isTouch ? "send Brody an email · hold the ball button to throw" : "send Brody an email · hold click to throw", above);
+      setPrompt(q.isTouch ? "unlock the phone · hold the ball button to throw" : "unlock the phone · hold click to throw", above);
     } else if (holdingCan) {
       leftHandWorld(tmpHand);
       setPrompt(player.held === "beer" ? "drink the beer" : "drink the spicy water", tmpHand.clone().add(new Vector3(0, 4, 0)));
@@ -611,9 +614,9 @@ const Player = ({ setLoading }: Props) => {
       if (holdingPhone && near && near.id === "phone-stand") {
         near.onUse();
       } else if (holdingPhone) {
-        // pick an email method in a modal instead of firing a blind mailto
+        // unlock the phone: home screen with Mail / Lights / Weeny Jump
         cam.getWorldDirection(tmpDir);
-        setViewing("email", { pos: cam.position.clone(), look: cam.position.clone().add(tmpDir) });
+        setViewing("phone", { pos: cam.position.clone(), look: cam.position.clone().add(tmpDir) });
       } else if (holdingCan) {
         player.action = "drink";
         player.actionT = 0;

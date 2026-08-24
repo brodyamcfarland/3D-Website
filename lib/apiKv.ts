@@ -3,6 +3,14 @@ import type { NextApiRequest } from "next";
 
 /** Server-only helpers shared by the API routes (Upstash client, IP, rate limiting). */
 
+/** Redis keys, here so routes that touch the same structure can't drift on the name. */
+export const KEY = {
+  /** HASH: clientId → JSON PlayerProfile */
+  profiles: "profiles",
+  /** HASH: clientId → JSON HofEntry (outfit snapshot, restyled when the character is edited) */
+  hof: "hof",
+} as const;
+
 let redis: Redis | null | undefined;
 export const getRedis = () => {
   if (redis !== undefined) return redis;

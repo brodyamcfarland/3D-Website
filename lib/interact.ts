@@ -29,6 +29,9 @@ export const registerInteractable = (item: Interactable) => {
   };
 };
 
+/** Look one up by id (the compass resolves quest targets this way). */
+export const getInteractable = (id: string) => items.get(id);
+
 /** Nearest registered interactable within its radius of `p` (ignoring height), or null. */
 export const nearestInteractable = (p: Vector3) => {
   let best = null as Interactable | null;

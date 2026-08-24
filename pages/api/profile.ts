@@ -1,10 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
-import { CLIENT_ID_RE, cleanName, PlayerProfile, validSkin } from "../../lib/profileShared";
+import { getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { CLIENT_ID_RE, cleanName, HofEntry, PlayerProfile, validSkin } from "../../lib/profileShared";
 
 export const config = { api: { bodyParser: { sizeLimit: "8kb" } } };
 
-const PROFILES = "profiles"; // HASH: clientId → JSON PlayerProfile
+const PROFILES = KEY.profiles;
 
 const parseProfile = (raw: unknown): PlayerProfile | null => {
   try {
@@ -66,6 +66,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       const profile: PlayerProfile = { name, skin: body!.skin as PlayerProfile["skin"], createdAt: existing?.createdAt ?? Date.now() };
       await db.hset(PROFILES, { [clientId]: JSON.stringify(profile) });
+      // A re-dress restyles your trophy too, so the Hall of Fame shows the character you are
+      // now rather than the outfit you happened to be wearing at induction. `at` is preserved,
+      // so the founders order in the stands never shifts.
+      const enshrined = parseProfile(await db.hget<unknown>(KEY.hof, clientId)) as HofEntry | null;
+      if (enshrined) await db.hset(KEY.hof, { [clientId]: JSON.stringify({ ...enshrined, name, skin: profile.skin }) });
       return res.status(200).json({ profile });
     }
 

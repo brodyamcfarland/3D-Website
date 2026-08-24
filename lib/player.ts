@@ -35,7 +35,7 @@ export interface ViewTarget {
   /** what it looks at */
   look: Vector3;
 }
-export type Viewing = null | "laptop" | "whiteboard" | "email";
+export type Viewing = null | "laptop" | "whiteboard" | "phone";
 let viewing: Viewing = null;
 export let viewTarget: ViewTarget | null = null;
 const viewListeners = new Set<() => void>();

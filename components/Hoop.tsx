@@ -1,4 +1,6 @@
 import { useBox, useSphere } from "@react-three/cannon";
+import { Vector3 } from "three";
+import { setQuestAnchor } from "../lib/compass";
 import { HALF } from "./Room";
 
 /**
@@ -12,6 +14,9 @@ export const RIM_CENTER: [number, number, number] = [HOOP_X, RIM_Y, HALF - 1.5 -
 const BOARD: [number, number, number] = [18, 11, 0.8];
 const BOARD_Y = 46;
 const RIM_SEGMENTS = 12;
+
+// the rim is static and not an interactable, so hand the compass its position directly
+setQuestAnchor("hoop", new Vector3(...RIM_CENTER));
 
 const RimCollider = ({ i }: { i: number }) => {
   const a = (i / RIM_SEGMENTS) * Math.PI * 2;

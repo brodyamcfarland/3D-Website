@@ -423,7 +423,7 @@ const TV_Z = DRESSER_D / 2 + 0.5; // centred on the dresser top
 const TV_Y = -WALL_H / 2 + DRESSER_H + FOOT_H + TV_H / 2;
 
 const DresserAndTv = () => {
-  // the TV screen shows the live basketball scoreboard (texture lives in lib/score.ts)
+  // the TV screen shows the live leaderboards — Top Hoopers + Top Weenies (texture lives in lib/score.ts)
   useEffect(() => {
     void loadLeaderboard();
   }, []);

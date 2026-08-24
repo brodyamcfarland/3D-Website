@@ -36,6 +36,61 @@ export interface Stroke {
   at?: number;
 }
 
+/** true when (x,y) lies within `r` of the polyline `pts` (flat [x0,y0,x1,y1,...]). */
+const nearPath = (x: number, y: number, pts: number[], r: number): boolean => {
+  const r2 = r * r;
+  if (pts.length <= 2) {
+    const dx = pts[0] - x;
+    const dy = pts[1] - y;
+    return dx * dx + dy * dy <= r2;
+  }
+  for (let i = 2; i < pts.length; i += 2) {
+    const ax = pts[i - 2],
+      ay = pts[i - 1],
+      abx = pts[i] - ax,
+      aby = pts[i + 1] - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * abx + (y - ay) * aby) / (abx * abx + aby * aby || 1)));
+    const dx = x - (ax + t * abx);
+    const dy = y - (ay + t * aby);
+    if (dx * dx + dy * dy <= r2) return true;
+  }
+  return false;
+};
+
+/** Ids of ink strokes more than half wiped out by LATER eraser strokes — those ghosts
+ *  shouldn't count for attribution/highlighting anymore. Sampled (≤48 points per stroke)
+ *  so it stays cheap enough to run on every board rebuild. */
+export const mostlyErasedIds = (strokes: Stroke[]): Set<string> => {
+  const out = new Set<string>();
+  const erasers: { idx: number; s: Stroke }[] = [];
+  strokes.forEach((s, idx) => {
+    if (s.color === ERASER) erasers.push({ idx, s });
+  });
+  if (!erasers.length) return out;
+  strokes.forEach((s, idx) => {
+    if (s.color === ERASER) return;
+    const later = erasers.filter((e) => e.idx > idx);
+    if (!later.length) return;
+    const p = s.points;
+    const stride = 2 * Math.max(1, Math.ceil(p.length / 2 / 48));
+    let total = 0;
+    let gone = 0;
+    for (let i = 0; i + 1 < p.length; i += stride) {
+      total++;
+      const x = p[i];
+      const y = p[i + 1];
+      for (const { s: e } of later) {
+        if (nearPath(x, y, e.points, (e.size + s.size) / 2)) {
+          gone++;
+          break;
+        }
+      }
+    }
+    if (gone * 2 > total) out.add(s.id);
+  });
+  return out;
+};
+
 const ID_RE = /^[\w-]{8,40}$/;
 const COLORS = new Set<string>([...MARKERS.map((m) => m.color), ERASER]);
 

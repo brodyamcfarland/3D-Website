@@ -22,6 +22,9 @@ export const input = {
 /** Player's world position, updated every frame so props can do proximity checks. */
 export const playerPos = new Vector3();
 
+/** Player's camera yaw in radians, updated every frame (world forward = [-sin yaw, 0, -cos yaw]). */
+export const playerView = { yaw: 0 };
+
 export const CHARGE_TIME = 1.1; // seconds to reach full power
 
 export const beginCharge = () => {

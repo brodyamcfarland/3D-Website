@@ -34,12 +34,14 @@ const Scene = ({ setLoading, children }: Props) => {
         {/* soft fill; the four recessed cans in Room.tsx are the main lights. Follows day / night and the mood switch. */}
         <MoodAmbient />
         <Suspense fallback={null}>
+          {/* Room scale is ~6 cm per unit, so realistic gravity is far stronger than the -60 this started at.
+              -120 keeps throws snappy instead of floaty; throw/jump speeds in Player.tsx are tuned to match. */}
           <Physics
-            gravity={[0, -60, 0]}
+            gravity={[0, -120, 0]}
             allowSleep
             iterations={q.tier === "low" ? 5 : 8}
             broadphase="SAP"
-            defaultContactMaterial={{ restitution: 0.62, friction: 0.45 }}
+            defaultContactMaterial={{ restitution: 0.5, friction: 0.45 }}
           >
             <Hoop />
             <Room />

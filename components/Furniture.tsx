@@ -7,13 +7,14 @@ import { registerInteractable } from "../lib/interact";
 import { isAsleep, isNight, sleep } from "../lib/daynight";
 import { getViewing, player, setViewing } from "../lib/player";
 import { completeQuest, questAvailable, useQuests } from "../lib/quests";
-import { fetchNames, getKnownName, getKnownSkin } from "../lib/profile";
+import { fetchNames, getKnownName, getKnownSkin, useProfile } from "../lib/profile";
 import { playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
-import { boardTexture, getStrokes, loadBoard, setBoardQuests, pickColor, subscribeRepaint } from "../lib/whiteboard";
+import { boardTexture, getStrokes, loadBoard, setBoardQuests, pickColor, setHighlight, subscribeRepaint } from "../lib/whiteboard";
+import { timeAgo } from "../lib/timeAgo";
 import { playerPos } from "../lib/input";
 import { AvatarFigure, NamePlate } from "./avatarPieces";
-import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, Stroke } from "../lib/whiteboardShared";
+import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds, Stroke } from "../lib/whiteboardShared";
 import { DOOR_X, HALF, WALL_H } from "./Room";
 
 /**
@@ -528,138 +529,162 @@ const TRAY_ITEMS = [
 
 const rayCentre = new Vector2(0, 0);
 
-/** Aim the crosshair at a drawing on the board → its artist appears floating above that
- *  drawing's highest point: their character model, name and the date it was drawn.
- *  A "drawing" is the artist's latest SESSION of strokes (gaps ≤ 10 min between strokes),
- *  so aiming at any part of it works and the avatar anchors above the whole thing. */
-const SESSION_GAP = 10 * 60_000; // strokes by the same artist within 10 min = one drawing
-const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
-  const g = useRef<Group>(null);
-  const [artist, setArtist] = useState<{ id: string; at?: number } | null>(null);
+/** Every unique artist gets ONE avatar, floating beside their latest stroke. Walk up to the
+ *  board and the few closest to your crosshair fade in (name + when they drew), the very
+ *  nearest one a touch bigger with their stroke glowing. Springs smooth all comings/goings. */
+const MAX_SHOWN = 4; // artists visible at once — nearest to the crosshair win
+const artistTarget = new Vector3();
+interface ArtistAnchor {
+  x: number; // board-canvas coords of the latest stroke's top-centre
+  y: number;
+  at?: number;
+  strokeId: string;
+}
+const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
+  const [mounted, setMounted] = useState<{ id: string; at?: number }[]>([]);
   const [, setTick] = useState(0);
-  const shownArtist = useRef<string | null>(null);
-  const lastHit = useRef(0);
+  // subscribed for the side effect: re-dressing your character replaces the profile object, and
+  // that has to repaint your own avatar here (its look comes from a cache, not from props)
+  useProfile();
   const get = useThree((s) => s.get);
-  const cache = useRef<{ s: Stroke; top: number; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
-  // clientId → their latest drawing session: which strokes belong to it + hover anchor over the whole session
-  const sessions = useRef(new Map<string, { ids: Set<string>; top: number; cx: number; at?: number }>());
+  const anchors = useRef(new Map<string, ArtistAnchor>()); // clientId → where their avatar lives
+  const anim = useRef(new Map<string, { scale: number; target: number; rank: number }>());
+  const groups = useRef(new Map<string, Group>());
+  const shownKey = useRef("");
+  const lastPick = useRef(0);
+  const lastSeen = useRef(0);
+  const highlighted = useRef<string | null>(null);
+
   useEffect(() => {
     const rebuild = () => {
-      const strokes = getStrokes().filter((s) => s.color !== ERASER);
-      cache.current = strokes
-        .map((s) => {
+      const all = getStrokes();
+      const erased = mostlyErasedIds(all); // ghost strokes (>50% erased) aren't attributable anymore
+      const latest = new Map<string, Stroke>();
+      for (const s of all) {
+        if (s.color === ERASER || erased.has(s.id)) continue;
+        const cur = latest.get(s.clientId);
+        // strokes come in render order, so >= keeps the newest on timestamp ties / missing timestamps
+        if (!cur || (s.at ?? 0) >= (cur.at ?? 0)) latest.set(s.clientId, s);
+      }
+      anchors.current = new Map(
+        [...latest.entries()].map(([id, s]) => {
           let minX = Infinity,
             minY = Infinity,
-            maxX = -Infinity,
-            maxY = -Infinity;
+            maxX = -Infinity;
           for (let i = 0; i < s.points.length; i += 2) {
             minX = Math.min(minX, s.points[i]);
             maxX = Math.max(maxX, s.points[i]);
             minY = Math.min(minY, s.points[i + 1]);
-            maxY = Math.max(maxY, s.points[i + 1]);
           }
-          const pad = s.size / 2 + 8;
-          return { s, top: minY - s.size / 2, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
-        });
-      // group each artist's strokes into their latest session (newest stroke + everything
-      // within SESSION_GAP of the next-newer stroke, walking backwards)
-      const byClient = new Map<string, typeof cache.current>();
-      for (const b of cache.current) {
-        let list = byClient.get(b.s.clientId);
-        if (!list) byClient.set(b.s.clientId, (list = []));
-        list.push(b);
-      }
-      sessions.current = new Map();
-      for (const [clientId, list] of byClient) {
-        list.sort((a, b) => (a.s.at ?? 0) - (b.s.at ?? 0)); // strokes without a timestamp sort oldest
-        let start = list.length - 1;
-        while (start > 0 && (list[start].s.at ?? 0) - (list[start - 1].s.at ?? 0) <= SESSION_GAP) start--;
-        const sess = list.slice(start);
-        let top = Infinity,
-          minX = Infinity,
-          maxX = -Infinity;
-        for (const b of sess) {
-          top = Math.min(top, b.top);
-          minX = Math.min(minX, b.minX);
-          maxX = Math.max(maxX, b.maxX);
-        }
-        sessions.current.set(clientId, {
-          ids: new Set(sess.map((b) => b.s.id)),
-          top,
-          cx: (minX + maxX) / 2,
-          at: sess[sess.length - 1].s.at,
-        });
-      }
+          return [id, { x: (minX + maxX) / 2, y: minY - s.size / 2, at: s.at, strokeId: s.id }];
+        }),
+      );
     };
     rebuild();
     return subscribeRepaint(rebuild);
   }, []);
-  useFrame(({ clock }) => {
-    if (!g.current) return;
-    let hit: (typeof cache.current)[number] | null = null;
+
+  useFrame(({ clock }, dt) => {
+    const t = clock.elapsedTime;
     const near = Math.hypot(playerPos.x - WB_X, playerPos.z - WALL_Z) < 55;
-    if (near && !getViewing() && board.current) {
+    let cx = -1,
+      cy = -1;
+    if (near && !getViewing() && board.current && anchors.current.size) {
       const { raycaster, camera } = get();
       raycaster.setFromCamera(rayCentre, camera);
       const uv = raycaster.intersectObject(board.current, false)[0]?.uv;
       if (uv) {
-        const bx = uv.x * BOARD_W;
-        const by = (1 - uv.y) * BOARD_H;
-        for (let i = cache.current.length - 1; i >= 0 && !hit; i--) {
-          const b = cache.current[i];
-          if (bx < b.minX || bx > b.maxX || by < b.minY || by > b.maxY) continue;
-          const r2 = (b.s.size / 2 + 8) ** 2;
-          const p = b.s.points;
-          for (let j = 0; j < p.length; j += 2) {
-            const dx = p[j] - bx;
-            const dy = p[j + 1] - by;
-            if (dx * dx + dy * dy < r2) {
-              hit = b;
-              break;
-            }
-          }
-        }
+        cx = uv.x * BOARD_W;
+        cy = (1 - uv.y) * BOARD_H;
       }
     }
-    // anti-spam: only an artist's NEWEST drawing session shows their avatar — aiming at ANY
-    // stroke of that session counts; strokes from their older sessions stay quiet
-    const sess = hit ? sessions.current.get(hit.s.clientId) : undefined;
-    if (hit && !sess?.ids.has(hit.s.id)) hit = null;
-    if (hit && sess) {
-      lastHit.current = clock.elapsedTime;
-      // hover centred on the whole session, just above its highest ink point (any stroke)
-      const lx = Math.max(-25, Math.min(25, (0.5 - sess.cx / BOARD_W) * WB_W));
-      const ly = Math.min(15, (0.5 - sess.top / BOARD_H) * WB_H);
-      g.current.position.set(lx, ly + Math.sin(clock.elapsedTime * 1.8) * 0.12, -1.6);
-      g.current.visible = true;
-      if (shownArtist.current !== hit.s.clientId) {
-        shownArtist.current = hit.s.clientId;
-        setArtist({ id: hit.s.clientId, at: sess.at });
-        void fetchNames([hit.s.clientId]).then(() => setTick((t) => t + 1)); // re-render once the look arrives
+    let hlStroke: string | null = highlighted.current;
+    if (cx >= 0) {
+      lastSeen.current = t;
+      // re-rank ~8x/s; the per-frame springs below keep every change smooth
+      if (t - lastPick.current > 0.12) {
+        lastPick.current = t;
+        const ranked = [...anchors.current.entries()]
+          .map(([id, a]) => ({ id, a, d2: (a.x - cx) ** 2 + (a.y - cy) ** 2 }))
+          .sort((p, q) => p.d2 - q.d2)
+          .slice(0, MAX_SHOWN);
+        const want = new Set(ranked.map((r) => r.id));
+        for (const [id, a] of anim.current) if (!want.has(id)) a.target = 0; // fade out anyone who dropped off
+        ranked.forEach((r, i) => {
+          const a = anim.current.get(r.id);
+          if (a) {
+            a.target = 1;
+            a.rank = i;
+          } else anim.current.set(r.id, { scale: 0, target: 1, rank: i });
+        });
+        // glow the nearest artist's stroke once the crosshair is close to it
+        hlStroke = ranked.length && ranked[0].d2 < 70 ** 2 ? ranked[0].a.strokeId : null;
       }
-    } else if (clock.elapsedTime - lastHit.current > 0.35) {
-      g.current.visible = false;
-      shownArtist.current = null;
+    } else if (t - lastSeen.current > 0.35) {
+      for (const a of anim.current.values()) a.target = 0;
+      hlStroke = null;
+    }
+    if (hlStroke !== highlighted.current) {
+      highlighted.current = hlStroke;
+      setHighlight(hlStroke ? new Set([hlStroke]) : null);
+    }
+    // springs: scale each avatar toward its target, drop it once fully faded out
+    const alive: { id: string; at?: number }[] = [];
+    const k = Math.min(1, dt * 10);
+    for (const [id, a] of anim.current) {
+      a.scale += (a.target - a.scale) * k;
+      if (a.target === 0 && a.scale < 0.02) {
+        anim.current.delete(id);
+        groups.current.delete(id);
+        continue;
+      }
+      const anc = anchors.current.get(id);
+      alive.push({ id, at: anc?.at });
+      const g = groups.current.get(id);
+      if (!anc || !g) continue;
+      const lx = Math.max(-25, Math.min(25, (0.5 - anc.x / BOARD_W) * WB_W));
+      const ly = Math.min(15, (0.5 - anc.y / BOARD_H) * WB_H);
+      artistTarget.set(lx, ly + Math.sin(t * 1.8 + anc.x * 0.13) * 0.12, -1.6 - a.rank * 0.12);
+      if (a.scale < 0.05) g.position.copy(artistTarget); // snap while invisible, glide once shown
+      else g.position.lerp(artistTarget, k);
+      g.scale.setScalar(a.scale * (a.rank === 0 ? 1 : 0.82));
+      g.visible = a.scale > 0.02;
+    }
+    alive.sort((p, q) => (p.id < q.id ? -1 : 1)); // stable mount order, independent of rank
+    const key = alive.map((m) => `${m.id}:${m.at ?? 0}`).join("|");
+    if (key !== shownKey.current) {
+      shownKey.current = key;
+      setMounted(alive);
+      void fetchNames(alive.map((m) => m.id)).then(() => setTick((n) => n + 1)); // re-render once looks/names arrive
     }
   });
-  const skin = artist ? getKnownSkin(artist.id) : undefined;
+
   return (
-    <group ref={g} visible={false}>
-      {artist && skin && (
-        <>
-          <group scale={0.1}>
-            <AvatarFigure skin={skin} />
+    <>
+      {mounted.map(({ id, at }) => {
+        const skin = getKnownSkin(id);
+        return (
+          <group
+            key={id}
+            ref={(el) => {
+              if (el) groups.current.set(id, el);
+              else groups.current.delete(id);
+            }}
+            visible={false}
+          >
+            {/* nameplate shows immediately; the model joins once the look is fetched */}
+            {skin && (
+              <group scale={0.1}>
+                <AvatarFigure skin={skin} />
+              </group>
+            )}
+            <group position={[0, 32.5 * 0.1 + 0.8, 0]} rotation={[0, Math.PI, 0]}>
+              <NamePlate text={getKnownName(id) ?? "…"} sub={at ? timeAgo(at) : undefined} width={3.2} />
+            </group>
           </group>
-          <group position={[0, 32.5 * 0.1 + 0.8, 0]} rotation={[0, Math.PI, 0]}>
-            <NamePlate
-              text={getKnownName(artist.id) ?? "…"}
-              sub={artist.at ? new Date(artist.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : undefined}
-              width={3.2}
-            />
-          </group>
-        </>
-      )}
-    </group>
+        );
+      })}
+    </>
   );
 };
 
@@ -735,7 +760,7 @@ const Whiteboard = () => {
           <meshStandardMaterial color="#7a7a82" roughness={0.5} />
         </mesh>
       </group>
-      <BoardArtist board={boardFace} />
+      <BoardArtists board={boardFace} />
     </group>
   );
 };

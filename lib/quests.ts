@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { claimHallOfFame } from "./hof";
+import { playSfx } from "./sfx";
 import { bump } from "./stats";
 
 export type QuestId = "vibe" | "drink" | "pet" | "draw" | "basket" | "desk" | "hof" | "sleep" | "fan";
@@ -7,21 +8,21 @@ export type QuestId = "vibe" | "drink" | "pet" | "draw" | "basket" | "desk" | "h
 export interface Quest {
   id: QuestId;
   title: string;
-  /** where in the room to do it — shown as "(hint)" after the title */
-  hint?: string;
+  /** what to do and where to go — shown under the title while the quest is current */
+  desc: string;
   done: boolean;
 }
 
 let quests: Quest[] = [
-  { id: "vibe", title: "Set the vibe", hint: "on the wall", done: false },
-  { id: "drink", title: "Grab and Drink Bev", hint: "mini fridge", done: false },
-  { id: "pet", title: "Pet Aria", hint: "window", done: false },
-  { id: "draw", title: "Draw on the whiteboard", done: false },
-  { id: "basket", title: "Make a basket", done: false },
-  { id: "desk", title: "Raise the standing desk", done: false },
-  { id: "hof", title: "Check the Hall of Fame", hint: "right side of closet", done: false },
-  { id: "sleep", title: "Go to sleep", done: false },
-  { id: "fan", title: "Pull the fan chain", done: false },
+  { id: "vibe", title: "Set the vibe", desc: "Flip the switch on the wall to change the room's vibe.", done: false },
+  { id: "drink", title: "Grab and Drink Bev", desc: "Open the mini fridge by the door, grab a bev and chug it.", done: false },
+  { id: "pet", title: "Pet Aria", desc: "Aria is waiting by the window — go give some pets.", done: false },
+  { id: "draw", title: "Draw on the whiteboard", desc: "Grab a marker off the whiteboard tray and draw something for everyone to see.", done: false },
+  { id: "basket", title: "Make a basket", desc: "Pick up the basketball and sink a shot in the hoop. Doable anytime.", done: false },
+  { id: "desk", title: "Raise the standing desk", desc: "Head over to the standing desk and raise it up. Doable anytime.", done: false },
+  { id: "hof", title: "Check the Hall of Fame", desc: "Open the right side of the closet to visit the Hall of Fame.", done: false },
+  { id: "sleep", title: "Go to sleep", desc: "Hop into bed and take a quick nap.", done: false },
+  { id: "fan", title: "Pull the fan chain", desc: "Pull the chain hanging from the ceiling fan and see what happens.", done: false },
 ];
 const INITIAL_QUESTS = quests; // pristine list — the SSR/hydration snapshot (before localStorage hydration mutates `quests`)
 
@@ -74,6 +75,7 @@ export const completeQuest = (id: QuestId) => {
   quests = quests.map((q) => (q.id === id ? { ...q, done: true } : q));
   emit();
   persist();
+  playSfx("quest"); // 8-bit chime; the quest log pings to match (components/Hud.tsx)
   bump("quests");
   bump(`quest:${id}`);
   // all quests in one visit → into the Hall of Fame (the server snapshots the character)
@@ -82,13 +84,18 @@ export const completeQuest = (id: QuestId) => {
 
 export const isQuestDone = (id: QuestId) => !!quests.find((q) => q.id === id)?.done;
 
+/** Availability computed from a GIVEN list — pure, so UI can derive it from its own
+ *  useQuests snapshot (during SSR hydration that's the pristine list, keeping the server
+ *  and client renders identical; the store re-syncs right after mount). */
+export const availableIn = (list: Quest[], id: QuestId) => {
+  const idx = list.findIndex((q) => q.id === id);
+  if (idx < 0) return false;
+  return FREE_QUESTS.includes(id) || list[idx].done || list.slice(0, idx).every((q) => q.done || FREE_QUESTS.includes(q.id));
+};
+
 /** true when this quest's interaction should be offered: it's done, or it's the current one in order.
  *  Future quests stay hidden so the room unlocks sequentially (easter eggs bypass this). */
-export const questAvailable = (id: QuestId) => {
-  const idx = quests.findIndex((q) => q.id === id);
-  if (idx < 0) return false;
-  return FREE_QUESTS.includes(id) || quests[idx].done || priorOrderedDone(idx);
-};
+export const questAvailable = (id: QuestId) => availableIn(quests, id);
 
 const subscribe = (l: () => void) => {
   listeners.add(l);

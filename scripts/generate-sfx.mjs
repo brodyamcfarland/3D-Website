@@ -27,7 +27,17 @@ const wav = (samples) => {
 };
 
 mkdirSync("public/sfx", { recursive: true });
+
+// These are now served from trimmed CC0 recordings (public/sfx/*.mp3, see CREDITS.md), so their
+// synth versions are kept here as reference but no longer written — the WAVs were dead weight.
+// Delete a name from this set to go back to the generated version.
+const SERVED_AS_MP3 = new Set(["step1", "step2", "purr", "throw", "fart", "drink", "slide", "chain", "trapdoor", "bounce", "marker", "fridge", "desk"]);
+
 const save = (name, samples) => {
+  if (SERVED_AS_MP3.has(name)) {
+    console.log(`${name}: skipped (served as mp3)`);
+    return;
+  }
   writeFileSync(`public/sfx/${name}.wav`, wav(samples));
   console.log(`public/sfx/${name}.wav (${(samples.length / SR).toFixed(2)}s)`);
 };
@@ -229,6 +239,33 @@ for (const [name, thump] of [["step1", 72], ["step2", 56]]) {
     if (t > 1.5) out[i] += Math.sin(2 * Math.PI * 60 * (t - 1.5)) * Math.exp(-(t - 1.5) * 40) * 0.5; // clunk
   }
   save("desk", out);
+}
+
+// ---------- quest: 8-bit "objective complete" arpeggio, to match the pixel compass ----------
+{
+  const notes = [
+    [0.0, 523.25, 0.09], // C5
+    [0.075, 659.25, 0.09], // E5
+    [0.15, 783.99, 0.09], // G5
+    [0.225, 1046.5, 0.36], // C6, rings out
+  ];
+  const N = seconds(0.64);
+  const out = new Float32Array(N);
+  for (const [start, f, dur] of notes) {
+    const nN = seconds(dur);
+    for (let i = 0; i < nN; i++) {
+      const t = i / SR;
+      const idx = seconds(start) + i;
+      if (idx >= N) break;
+      const attack = Math.min(1, t / 0.004);
+      const env = attack * Math.exp(-t * (dur > 0.2 ? 6.5 : 15));
+      // square waves (with an octave above) are what make it read as chiptune
+      const sq = Math.sign(Math.sin(2 * Math.PI * f * t)) * 0.3;
+      const oct = Math.sign(Math.sin(2 * Math.PI * f * 2 * t)) * 0.08;
+      out[idx] += (sq + oct) * env;
+    }
+  }
+  save("quest", out);
 }
 
 // ---------- click: a short plastic switch clack (light switch / easy button) ----------

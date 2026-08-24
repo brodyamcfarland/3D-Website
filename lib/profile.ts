@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getClientId } from "./clientId";
+import { updateHofLook } from "./hof";
 import { DEFAULT_SKIN, PlayerProfile, validSkin } from "./profileShared";
 import { resetQuests } from "./quests";
 
@@ -93,6 +94,12 @@ export const saveProfile = async (name: string, skin: PlayerProfile["skin"]): Pr
   }
   writeCache(profile);
   status = "ready";
+  // Everywhere else in the room that draws THIS device's character reads a cache keyed by
+  // clientId, and those caches would still be holding the old outfit. Refresh them here so a
+  // wardrobe change shows up at once on the whiteboard artist popups and the closet trophy.
+  const id = getClientId();
+  known.set(id, { name: profile.name, skin: profile.skin });
+  updateHofLook(id, profile.name, profile.skin);
   emit();
   return null;
 };
@@ -123,26 +130,34 @@ export const useEditingCharacter = () => useSyncExternalStore(subscribe, getEdit
 
 // ---------- other players (for stroke attribution + floating artist models) ----------
 const known = new Map<string, { name: string; skin: PlayerProfile["skin"] | null }>();
-let fetchingNames = false;
+let namesInFlight: Promise<void> | null = null;
 export const getKnownName = (id: string) => known.get(id)?.name;
 export const getKnownSkin = (id: string) => known.get(id)?.skin ?? undefined;
-/** Batch-resolve unknown clientIds → names + looks; already-known ids are skipped. */
+/** Batch-resolve unknown clientIds → names + looks; already-known ids are skipped.
+ *  Calls made while a batch is in flight wait for it and then fetch what's still
+ *  missing (previously they were silently dropped, so a look could never arrive). */
 export const fetchNames = async (ids: string[]) => {
+  while (namesInFlight) await namesInFlight;
   const missing = [...new Set(ids)].filter((id) => !known.has(id));
-  if (!missing.length || fetchingNames) return;
-  fetchingNames = true;
-  try {
-    const res = await fetch(`/api/profile?ids=${missing.slice(0, 100).join(",")}`, { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as { names: Record<string, string>; profiles?: Record<string, { name: string; skin: unknown }> };
-      missing.forEach((id) => {
-        const p = data.profiles?.[id];
-        known.set(id, { name: p?.name ?? data.names[id] ?? "anonymous", skin: p && validSkin(p.skin) ? p.skin : null });
-      });
+  if (!missing.length) return;
+  const run = (async () => {
+    try {
+      const res = await fetch(`/api/profile?ids=${missing.slice(0, 100).join(",")}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { names: Record<string, string>; profiles?: Record<string, { name: string; skin: unknown }> };
+        missing.forEach((id) => {
+          const p = data.profiles?.[id];
+          known.set(id, { name: p?.name ?? data.names[id] ?? "anonymous", skin: p && validSkin(p.skin) ? p.skin : null });
+        });
+      }
+    } catch {
+      /* leave unknown — retried on the next call */
     }
-  } catch {
-    /* leave unknown — retried on the next call */
+  })();
+  namesInFlight = run;
+  try {
+    await run;
   } finally {
-    fetchingNames = false;
+    if (namesInFlight === run) namesInFlight = null;
   }
 };

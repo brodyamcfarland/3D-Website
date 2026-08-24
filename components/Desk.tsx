@@ -28,9 +28,18 @@ export const DESK_Z = -HALF + DESK_D / 2 + 2;
 export const LAPTOP_SPOT: [number, number, number] = [DESK_X + 29, DESK_H, DESK_Z + 2];
 /** world position of the phone stand on the left end of the desk (at standing height) */
 const PHONE_LOCAL_X = -33;
-const PHONE_W = (22 * 3) / 14; // phone model width at scale 3
-const PHONE_H = (46 * 3) / 14;
-export const PHONE_SPOT: [number, number, number] = [DESK_X + PHONE_LOCAL_X, DESK_H + 0.6, DESK_Z + 4 + 0.2];
+/** phone size + resting lean, shared with Phone.tsx (defined here so Phone can import from Desk without a cycle) */
+export const PHONE_SCALE = 2.4;
+export const STAND_TILT = 0.2; // radians; the magnet pad and the resting phone share this lean
+const PK = PHONE_SCALE / 14; // phone model is 22 x 46 x 3 at PK = 1
+const PHONE_W = 22 * PK;
+/** how far the phone's base floats above the desk top on the stand's arm — the pad, the arm
+ *  length and the resting phone all follow this, so the stand stays one piece when it changes */
+const PHONE_LIFT = 3.2;
+export const PHONE_SPOT: [number, number, number] = [DESK_X + PHONE_LOCAL_X, DESK_H + PHONE_LIFT, DESK_Z + 4 + 0.2];
+// centre of the phone's back face while it rests on the stand (stand-local: phone body sits PHONE_LIFT up, leaning back)
+const MAG_Y = PHONE_LIFT + 19 * PK * Math.cos(STAND_TILT) - 1.5 * PK * Math.sin(STAND_TILT);
+const MAG_Z = 0.2 - 19 * PK * Math.sin(STAND_TILT) - 1.5 * PK * Math.cos(STAND_TILT);
 
 const MON_Y = 14; // centre height of both screens above the desk top
 const BEZEL = 0.6;
@@ -409,20 +418,36 @@ const Desk = () => {
             </mesh>
             {/* keyboard model: ~4 x 2.8 units raw, base 0.16 above its origin; scaled to ~22 wide and sat on the mousepad */}
             <Gltf src="/models/keyboard.gltf" position={[-11 + 0.55, 0.24 - 0.16 * 5.5, 5 - 2]} scale={5.5} />
-            {/* phone stand */}
+            {/* magnet phone stand: rubber suction cup stuck to the desk, short arm, round magnet pad the phone snaps onto */}
             <group position={[PHONE_LOCAL_X, 0, 4]}>
-              <mesh position={[0, 0.4, 0]}>
-                <boxGeometry args={[PHONE_W + 1.2, 0.6, PHONE_W * 0.9]} />
+              {/* suction cup base (wider lip at the desk) + release tab */}
+              <mesh position={[0, 0.25, MAG_Z - 0.4]}>
+                <cylinderGeometry args={[PHONE_W * 0.5, PHONE_W * 0.6, 0.5, 24]} />
+                <meshStandardMaterial color="#212126" roughness={0.75} />
+              </mesh>
+              <mesh position={[0, 0.28, MAG_Z - 0.4 - PHONE_W * 0.6]} rotation={[0.4, 0, 0]}>
+                <boxGeometry args={[0.9, 0.16, 0.9]} />
+                <meshStandardMaterial color="#212126" roughness={0.75} />
+              </mesh>
+              {/* arm up to the pad */}
+              <mesh position={[0, MAG_Y / 2 + 0.35, MAG_Z - 0.35]} rotation={[-0.08, 0, 0]}>
+                <boxGeometry args={[0.9, MAG_Y - 0.6, 0.7]} />
                 <Metal />
               </mesh>
-              <mesh position={[0, PHONE_H * 0.34, -PHONE_H * 0.13]} rotation={[-0.2, 0, 0]}>
-                <boxGeometry args={[PHONE_W + 0.4, PHONE_H * 0.65, 0.5]} />
-                <Metal />
-              </mesh>
-              <mesh position={[0, 0.8, PHONE_W * 0.3]}>
-                <boxGeometry args={[PHONE_W + 0.4, 0.8, 0.5]} />
-                <Metal />
-              </mesh>
+              {/* magnet pad, leaning back at the phone's resting tilt, with a silver magnet ring */}
+              <group
+                position={[0, MAG_Y - 0.2 * Math.sin(STAND_TILT), MAG_Z - 0.2 * Math.cos(STAND_TILT)]}
+                rotation={[Math.PI / 2 - STAND_TILT, 0, 0]}
+              >
+                <mesh>
+                  <cylinderGeometry args={[PHONE_W * 0.42, PHONE_W * 0.42, 0.4, 24]} />
+                  <Metal />
+                </mesh>
+                <mesh position={[0, 0.21, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <torusGeometry args={[PHONE_W * 0.28, 0.08, 8, 28]} />
+                  <meshStandardMaterial color="#c9ccd4" metalness={0.9} roughness={0.25} />
+                </mesh>
+              </group>
             </group>
             {/* white gaming mouse: ellipsoid shell, scroll wheel, glowing logo */}
             <group ref={mouse} position={MOUSE_LOCAL}>

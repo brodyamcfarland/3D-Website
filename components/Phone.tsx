@@ -1,12 +1,14 @@
 import { useCompoundBody } from "@react-three/cannon";
-import { Gltf } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { Group, Vector3 } from "three";
 import { desk, DESK_TRAVEL } from "../lib/desk";
 import { registerInteractable } from "../lib/interact";
 import { player } from "../lib/player";
-import { PHONE_SPOT } from "./Desk";
+import { PHONE_SCALE, PHONE_SPOT, STAND_TILT } from "./Desk";
+import PhoneModel from "./PhoneModel";
+
+export { PHONE_SCALE, STAND_TILT };
 
 interface Props {
   /** world position of the phone's base on the stand */
@@ -15,12 +17,9 @@ interface Props {
   scale?: number;
 }
 
-export const PHONE_SCALE = 3;
-export const STAND_TILT = 0.2; // radians; the stand's back plate and the resting phone share this lean
-
 /**
- * The iPhone. Rests in its stand on the desk (riding the lift), can be picked up (E), thrown (hold click),
- * and picked up again wherever it lands. While held, E opens Contact (email).
+ * The phone. Snaps onto the magnet stand on the desk (riding the lift), can be picked up (E), thrown (hold click),
+ * and picked up again wherever it lands. While held, E unlocks the phone UI (Mail / Lights / Weeny Jump).
  */
 const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
   const [x, y, z] = position;
@@ -36,6 +35,7 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
   const body = useRef<Group>(null);
   const wasLoose = useRef(true); // true so the first frame switches the resting phone to mass 0
   const pos = useRef(new Vector3(x, y, z));
+  const thrownAt = useRef(-Infinity);
   useEffect(() => api.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [api]);
 
   useEffect(() => {
@@ -47,6 +47,11 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
       api.position.set(...start);
       api.velocity.set(...vel);
       api.angularVelocity.set(4, 2, 0);
+      // `pos` only catches up when the physics worker reports back (a frame or two later),
+      // and while held it reads the parked spot far under the room — which the lost-phone
+      // check below would treat as "fell out" and snap the throw straight back to the stand.
+      pos.current.set(...start);
+      thrownAt.current = performance.now();
     };
     return () => {
       player.throwPhone = null;
@@ -60,7 +65,7 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
         position: new Vector3(x, 0, z),
         radius: 28,
         anchor: () => new Vector3(x, y + 44 * k - DESK_TRAVEL * (1 - desk.lift) + 2, z),
-        label: () => (player.held === "phone" && !player.action ? "put the phone back on the stand" : null),
+        label: () => (player.held === "phone" && !player.action ? "snap the phone onto the magnet stand" : null),
         onUse: () => {
           player.held = null;
           player.phoneState = "stand";
@@ -108,15 +113,17 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
       api.velocity.set(0, 0, 0);
     }
     if (body.current) body.current.visible = state !== "held";
-    // fell out of the room → back on the stand
+    // fell out of the room → back on the stand (ignored briefly after a throw, so a late
+    // physics update carrying the old parked position can't cancel the throw)
     const p = pos.current;
-    if (state === "loose" && (p.y < -40 || Math.abs(p.x) > 200 || Math.abs(p.z) > 200)) player.phoneState = "stand";
+    const settling = performance.now() - thrownAt.current < 500;
+    if (state === "loose" && !settling && (p.y < -40 || Math.abs(p.x) > 200 || Math.abs(p.z) > 200)) player.phoneState = "stand";
   });
 
   return (
     <group ref={ref} name="phone">
       <group ref={body}>
-        <Gltf src="/models/phone.gltf" scale={scale} />
+        <PhoneModel scale={scale} />
       </group>
     </group>
   );
