@@ -63,9 +63,9 @@ export const MoodAmbient = () => {
       h.intensity += ((night ? 0.2 : 0.45) - h.intensity) * f;
     } else {
       a.color.lerp(target.set(m.ambient), f);
-      a.intensity += (0.42 - a.intensity) * f;
+      a.intensity += (0.55 - a.intensity) * f;
       h.color.lerp(target.set(m.ambient), f);
-      h.intensity += (0.25 - h.intensity) * f;
+      h.intensity += (0.33 - h.intensity) * f;
     }
   });
   return (

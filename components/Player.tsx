@@ -14,7 +14,7 @@ import { recordBasket } from "../lib/score";
 import { completeQuest } from "../lib/quests";
 import { Beanie, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
 import { go } from "../lib/navigate";
-import { EMAIL_HREF, targets } from "../lib/portfolio";
+import { targets } from "../lib/portfolio";
 import { toggleFullscreen } from "../lib/fullscreen";
 import { playBounce, playFootstep, playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
@@ -611,7 +611,9 @@ const Player = ({ setLoading }: Props) => {
       if (holdingPhone && near && near.id === "phone-stand") {
         near.onUse();
       } else if (holdingPhone) {
-        window.open(EMAIL_HREF, "_blank", "noopener");
+        // pick an email method in a modal instead of firing a blind mailto
+        cam.getWorldDirection(tmpDir);
+        setViewing("email", { pos: cam.position.clone(), look: cam.position.clone().add(tmpDir) });
       } else if (holdingCan) {
         player.action = "drink";
         player.actionT = 0;
