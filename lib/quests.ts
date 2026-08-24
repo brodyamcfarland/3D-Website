@@ -7,17 +7,19 @@ export type QuestId = "vibe" | "drink" | "pet" | "draw" | "basket" | "desk" | "h
 export interface Quest {
   id: QuestId;
   title: string;
+  /** where in the room to do it — shown as "(hint)" after the title */
+  hint?: string;
   done: boolean;
 }
 
 let quests: Quest[] = [
-  { id: "vibe", title: "Set the vibe", done: false },
-  { id: "drink", title: "Grab and Drink Bev", done: false },
-  { id: "pet", title: "Pet Aria", done: false },
+  { id: "vibe", title: "Set the vibe", hint: "on the wall", done: false },
+  { id: "drink", title: "Grab and Drink Bev", hint: "mini fridge", done: false },
+  { id: "pet", title: "Pet Aria", hint: "window", done: false },
   { id: "draw", title: "Draw on the whiteboard", done: false },
   { id: "basket", title: "Make a basket", done: false },
   { id: "desk", title: "Raise the standing desk", done: false },
-  { id: "hof", title: "Check the Hall of Fame", done: false },
+  { id: "hof", title: "Check the Hall of Fame", hint: "right side of closet", done: false },
   { id: "sleep", title: "Go to sleep", done: false },
   { id: "fan", title: "Pull the fan chain", done: false },
 ];
