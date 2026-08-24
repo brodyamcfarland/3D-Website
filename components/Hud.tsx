@@ -46,6 +46,7 @@ import { loadProfile, useEditingCharacter, useProfileStatus } from "../lib/profi
 import { useQuality } from "../lib/quality";
 import { type QuestId, questAvailable, useQuests } from "../lib/quests";
 import CharacterGate from "./CharacterGate";
+import EmailPanel from "./EmailPanel";
 import TouchControls from "./TouchControls";
 import WhiteboardPanel from "./WhiteboardPanel";
 
@@ -90,7 +91,9 @@ const QUEST_ICONS: Record<QuestId, IconType> = {
 const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   const quests = useQuests();
   const done = quests.filter((q) => q.done).length;
-  const [open, toggle] = useToggle("quests", true); // expanded by default everywhere (phones included); the header collapses it
+  // Expanded by default; the header collapses it. On phones the collapse is session-only (never persisted) so
+  // every visit starts with the full list on screen — no digging through the UI to find it.
+  const [open, toggle] = useToggle("quests", true, !compact);
   return (
     <div className={`pointer-events-auto text-xs md:text-sm ${compact && !open ? "w-auto" : "w-44 md:w-56"} ${card}`}>
       <button onClick={toggle} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-white/5">
@@ -147,23 +150,27 @@ const Hint = ({ icon: Icon, keys, label }: { icon: IconType; keys: ReactNode[]; 
 // without a setState-in-effect; read through useSyncExternalStore.
 const toggles = new Map<string, boolean>();
 const toggleListeners = new Set<() => void>();
-const readToggle = (key: string, fallback: boolean) => {
+const readToggle = (key: string, fallback: boolean, persist = true) => {
   if (!toggles.has(key)) {
     let v = fallback;
-    try {
-      const stored = localStorage.getItem("ui:" + key);
-      if (stored === "0") v = false;
-      if (stored === "1") v = true;
-    } catch {}
+    if (persist) {
+      try {
+        const stored = localStorage.getItem("ui:" + key);
+        if (stored === "0") v = false;
+        if (stored === "1") v = true;
+      } catch {}
+    }
     toggles.set(key, v);
   }
   return toggles.get(key)!;
 };
-const setToggle = (key: string, v: boolean) => {
+const setToggle = (key: string, v: boolean, persist = true) => {
   toggles.set(key, v);
-  try {
-    localStorage.setItem("ui:" + key, v ? "1" : "0");
-  } catch {}
+  if (persist) {
+    try {
+      localStorage.setItem("ui:" + key, v ? "1" : "0");
+    } catch {}
+  }
   toggleListeners.forEach((l) => l());
 };
 const subscribeToggles = (l: () => void) => {
@@ -172,13 +179,14 @@ const subscribeToggles = (l: () => void) => {
     toggleListeners.delete(l);
   };
 };
-const useToggle = (key: string, fallback: boolean): [boolean, () => void] => {
+/** `persist=false` keeps the toggle in memory only: it starts from `fallback` on every page load. */
+const useToggle = (key: string, fallback: boolean, persist = true): [boolean, () => void] => {
   const v = useSyncExternalStore(
     subscribeToggles,
-    () => readToggle(key, fallback),
+    () => readToggle(key, fallback, persist),
     () => fallback,
   );
-  return [v, () => setToggle(key, !readToggle(key, fallback))];
+  return [v, () => setToggle(key, !readToggle(key, fallback, persist), persist)];
 };
 
 const Controls = () => {
@@ -391,6 +399,7 @@ const Hud = ({ loading }: Props) => {
 
       {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
       {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}
+      {viewing === "email" && <EmailPanel onClose={() => setViewing(null)} />}
 
       {gateOpen && <CharacterGate />}
 
