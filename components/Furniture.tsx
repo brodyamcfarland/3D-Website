@@ -529,20 +529,23 @@ const TRAY_ITEMS = [
 const rayCentre = new Vector2(0, 0);
 
 /** Aim the crosshair at a drawing on the board → its artist appears floating above that
- *  drawing's highest point: their character model, name and the date it was drawn. */
+ *  drawing's highest point: their character model, name and the date it was drawn.
+ *  A "drawing" is the artist's latest SESSION of strokes (gaps ≤ 10 min between strokes),
+ *  so aiming at any part of it works and the avatar anchors above the whole thing. */
+const SESSION_GAP = 10 * 60_000; // strokes by the same artist within 10 min = one drawing
 const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
   const g = useRef<Group>(null);
   const [artist, setArtist] = useState<{ id: string; at?: number } | null>(null);
   const [, setTick] = useState(0);
-  const shownStroke = useRef<string | null>(null);
+  const shownArtist = useRef<string | null>(null);
   const lastHit = useRef(0);
   const get = useThree((s) => s.get);
   const cache = useRef<{ s: Stroke; top: number; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
-  const latest = useRef(new Map<string, string>()); // clientId → their newest stroke id
+  // clientId → their latest drawing session: which strokes belong to it + hover anchor over the whole session
+  const sessions = useRef(new Map<string, { ids: Set<string>; top: number; cx: number; at?: number }>());
   useEffect(() => {
     const rebuild = () => {
       const strokes = getStrokes().filter((s) => s.color !== ERASER);
-      latest.current = new Map(strokes.map((s) => [s.clientId, s.id])); // strokes are ordered, so last write wins
       cache.current = strokes
         .map((s) => {
           let minX = Infinity,
@@ -558,6 +561,35 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
           const pad = s.size / 2 + 8;
           return { s, top: minY - s.size / 2, minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
         });
+      // group each artist's strokes into their latest session (newest stroke + everything
+      // within SESSION_GAP of the next-newer stroke, walking backwards)
+      const byClient = new Map<string, typeof cache.current>();
+      for (const b of cache.current) {
+        let list = byClient.get(b.s.clientId);
+        if (!list) byClient.set(b.s.clientId, (list = []));
+        list.push(b);
+      }
+      sessions.current = new Map();
+      for (const [clientId, list] of byClient) {
+        list.sort((a, b) => (a.s.at ?? 0) - (b.s.at ?? 0)); // strokes without a timestamp sort oldest
+        let start = list.length - 1;
+        while (start > 0 && (list[start].s.at ?? 0) - (list[start - 1].s.at ?? 0) <= SESSION_GAP) start--;
+        const sess = list.slice(start);
+        let top = Infinity,
+          minX = Infinity,
+          maxX = -Infinity;
+        for (const b of sess) {
+          top = Math.min(top, b.top);
+          minX = Math.min(minX, b.minX);
+          maxX = Math.max(maxX, b.maxX);
+        }
+        sessions.current.set(clientId, {
+          ids: new Set(sess.map((b) => b.s.id)),
+          top,
+          cx: (minX + maxX) / 2,
+          at: sess[sess.length - 1].s.at,
+        });
+      }
     };
     rebuild();
     return subscribeRepaint(rebuild);
@@ -589,24 +621,25 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
         }
       }
     }
-    // anti-spam: only an artist's NEWEST drawing shows their avatar — older ones stay quiet
-    if (hit && latest.current.get(hit.s.clientId) !== hit.s.id) hit = null;
-    if (hit) {
+    // anti-spam: only an artist's NEWEST drawing session shows their avatar — aiming at ANY
+    // stroke of that session counts; strokes from their older sessions stay quiet
+    const sess = hit ? sessions.current.get(hit.s.clientId) : undefined;
+    if (hit && !sess?.ids.has(hit.s.id)) hit = null;
+    if (hit && sess) {
       lastHit.current = clock.elapsedTime;
-      // hover centred on the drawing, just above its highest point
-      const lx = Math.max(-25, Math.min(25, (0.5 - (hit.minX + hit.maxX) / 2 / BOARD_W) * WB_W));
-      // feet exactly on the drawing's highest ink point
-      const ly = Math.min(15, (0.5 - hit.top / BOARD_H) * WB_H);
+      // hover centred on the whole session, just above its highest ink point (any stroke)
+      const lx = Math.max(-25, Math.min(25, (0.5 - sess.cx / BOARD_W) * WB_W));
+      const ly = Math.min(15, (0.5 - sess.top / BOARD_H) * WB_H);
       g.current.position.set(lx, ly + Math.sin(clock.elapsedTime * 1.8) * 0.12, -1.6);
       g.current.visible = true;
-      if (shownStroke.current !== hit.s.id) {
-        shownStroke.current = hit.s.id;
-        setArtist({ id: hit.s.clientId, at: hit.s.at });
+      if (shownArtist.current !== hit.s.clientId) {
+        shownArtist.current = hit.s.clientId;
+        setArtist({ id: hit.s.clientId, at: sess.at });
         void fetchNames([hit.s.clientId]).then(() => setTick((t) => t + 1)); // re-render once the look arrives
       }
     } else if (clock.elapsedTime - lastHit.current > 0.35) {
       g.current.visible = false;
-      shownStroke.current = null;
+      shownArtist.current = null;
     }
   });
   const skin = artist ? getKnownSkin(artist.id) : undefined;
