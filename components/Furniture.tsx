@@ -538,10 +538,12 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
   const lastHit = useRef(0);
   const get = useThree((s) => s.get);
   const cache = useRef<{ s: Stroke; minX: number; minY: number; maxX: number; maxY: number }[]>([]);
+  const latest = useRef(new Map<string, string>()); // clientId → their newest stroke id
   useEffect(() => {
     const rebuild = () => {
-      cache.current = getStrokes()
-        .filter((s) => s.color !== ERASER)
+      const strokes = getStrokes().filter((s) => s.color !== ERASER);
+      latest.current = new Map(strokes.map((s) => [s.clientId, s.id])); // strokes are ordered, so last write wins
+      cache.current = strokes
         .map((s) => {
           let minX = Infinity,
             minY = Infinity,
@@ -587,6 +589,8 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
         }
       }
     }
+    // anti-spam: only an artist's NEWEST drawing shows their avatar — older ones stay quiet
+    if (hit && latest.current.get(hit.s.clientId) !== hit.s.id) hit = null;
     if (hit) {
       lastHit.current = clock.elapsedTime;
       // hover centred on the drawing, just above its highest point
@@ -610,7 +614,7 @@ const BoardArtist = ({ board }: { board: RefObject<Mesh | null> }) => {
       {artist && skin && (
         <>
           <group scale={0.05}>
-            <AvatarFigure skin={skin} />
+            <AvatarFigure skin={skin} detail="low" />
           </group>
           <group position={[0, 32.5 * 0.05 + 0.55, 0]} rotation={[0, Math.PI, 0]}>
             <NamePlate
