@@ -1,0 +1,368 @@
+import { useSyncExternalStore } from "react";
+import { Vector3 } from "three";
+import { getClientId } from "./clientId";
+import { getProfile } from "./profile";
+import type { AvatarSkin } from "./profileShared";
+import {
+  F_BALL,
+  F_CROUCH,
+  F_MOVING,
+  F_SPRINT,
+  IDLE_MS,
+  KEEPALIVE_MS,
+  packVec,
+  SEND_HZ,
+  type ClientMsg,
+  type PeerInfo,
+  type ServerMsg,
+  type Vec3,
+} from "./netShared";
+
+/**
+ * Multiplayer client. Always on: it dials the room below on every visit. If that room is
+ * unreachable the reconnect backoff gives up quietly and the game plays exactly as it did
+ * single-player, so a dead worker is never a broken site.
+ *
+ * Cost discipline lives on this side, because the client is what generates billable traffic:
+ *  - nothing is sent while the player is standing still (dead-band on position and yaw)
+ *  - at most SEND_HZ packets a second while moving
+ *  - a hidden tab disconnects outright
+ *  - IDLE_MS without input disconnects, and the next input reconnects
+ */
+
+/**
+ * The room server (see realtime/). Hardcoded on purpose: multiplayer is always on, and this is a
+ * public websocket endpoint the browser dials directly — there is nothing secret about it.
+ * NEXT_PUBLIC_ROOM_URL still overrides it, which is only useful for pointing at a local
+ * `npm run rt:dev` worker (ws://localhost:8787/room).
+ */
+const DEFAULT_ROOM_URL = "wss://portfolio-room.3d-portfolio-room.workers.dev/room";
+
+export const ROOM_URL = process.env.NEXT_PUBLIC_ROOM_URL || DEFAULT_ROOM_URL;
+/** False only if the URL above is blanked out — the room being unreachable is handled by the
+ *  reconnect backoff, and the game simply stays single-player. */
+export const netEnabled = () => !!ROOM_URL && !ROOM_URL.includes("CHANGEME");
+
+// ---------- transport seam ----------
+// Everything below talks to this interface, so moving off Cloudflare (to Ably, Supabase
+// Realtime, a plain ws server, …) means writing one more implementation and nothing else.
+export interface Transport {
+  send(msg: ClientMsg): void;
+  close(): void;
+}
+export interface TransportFactory {
+  (handlers: { onMessage: (m: ServerMsg) => void; onOpen: () => void; onClose: () => void }): Transport;
+}
+
+const webSocketTransport: TransportFactory = ({ onMessage, onOpen, onClose }) => {
+  const ws = new WebSocket(ROOM_URL);
+  let closed = false;
+  ws.onopen = onOpen;
+  ws.onmessage = (e) => {
+    try {
+      onMessage(JSON.parse(e.data as string) as ServerMsg);
+    } catch {
+      /* ignore junk */
+    }
+  };
+  ws.onerror = () => ws.close();
+  ws.onclose = () => {
+    if (!closed) {
+      closed = true;
+      onClose();
+    }
+  };
+  return {
+    send: (msg) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    },
+    close: () => {
+      closed = true;
+      try {
+        ws.close();
+      } catch {
+        /* already gone */
+      }
+    },
+  };
+};
+
+let makeTransport: TransportFactory = webSocketTransport;
+/** Swap the transport (tests, or a different provider). Call before startNet(). */
+export const setTransport = (f: TransportFactory) => {
+  makeTransport = f;
+};
+
+// ---------- peer state ----------
+export interface Peer {
+  i: number;
+  name: string;
+  skin: AvatarSkin;
+  /** interpolation endpoints: we render ~INTERP_MS behind the newest packet */
+  from: { p: Vector3; y: number; t: number };
+  to: { p: Vector3; y: number; t: number };
+  flags: number;
+}
+
+/** Render peers this far in the past so there is always a packet on both sides to lerp between.
+ *  One send interval plus a margin. */
+export const INTERP_MS = 1000 / SEND_HZ + 60;
+
+const peers = new Map<number, Peer>();
+let myIndex: number | null = null;
+
+const listeners = new Set<() => void>();
+const emit = () => {
+  snapshot = [...peers.values()];
+  listeners.forEach((l) => l());
+};
+let snapshot: Peer[] = [];
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+const getSnapshot = () => snapshot;
+const EMPTY: Peer[] = [];
+/** Live peer list. Re-renders only on join/leave, never on movement (movement is read per frame). */
+export const usePeers = () => useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
+
+export const peerList = () => snapshot;
+
+// ---------- ball ----------
+/** null = nobody has claimed it; otherwise the peer index that owns the simulation. */
+let ballOwner: number | null = null;
+/** newest ball pose from the owner (only meaningful when someone else owns it) */
+export const remoteBall = { p: new Vector3(), v: new Vector3(), held: false, at: 0, valid: false };
+
+/** True when this client is allowed to simulate the ball, detect baskets and score.
+ *  Single-player (net off, or alone in the room) always owns it. */
+export const ownsBall = () => !netEnabled() || myIndex === null || ballOwner === null || ballOwner === myIndex;
+
+/** Fires when ownership flips away from us, so Player.tsx can drop the ball it was holding. */
+let onLostBall: (() => void) | null = null;
+export const setOnLostBall = (f: (() => void) | null) => {
+  onLostBall = f;
+};
+
+/** Ask for the ball. Optimistic: we assume it worked and the server corrects us if not. */
+export const claimBall = () => {
+  if (!transport || myIndex === null) return;
+  if (ballOwner === myIndex) return;
+  ballOwner = myIndex;
+  send({ t: "c" });
+};
+
+export const sendBall = (p: Vector3, v: Vector3, held: boolean) => {
+  if (!transport || !netEnabled() || ballOwner !== myIndex || myIndex === null) return;
+  if (peers.size === 0) return; // nobody to relay it to
+  if (!throttle(ballClock)) return;
+  send({ t: "b", p: packVec(p.x, p.y, p.z), v: packVec(v.x, v.y, v.z), h: held ? 1 : 0 });
+};
+
+// ---------- connection ----------
+let transport: Transport | null = null;
+let connecting = false;
+let joined = false;
+let retryAt = 0;
+let retries = 0;
+let lastActivity = 0;
+let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+
+const send = (m: ClientMsg) => transport?.send(m);
+
+const reset = () => {
+  peers.clear();
+  myIndex = null;
+  ballOwner = null;
+  remoteBall.valid = false;
+  joined = false;
+  emit();
+};
+
+const teardown = () => {
+  if (keepaliveTimer) clearInterval(keepaliveTimer);
+  keepaliveTimer = null;
+  transport?.close();
+  transport = null;
+  connecting = false;
+  reset();
+};
+
+const onMessage = (m: ServerMsg) => {
+  switch (m.t) {
+    case "w": {
+      myIndex = m.you;
+      ballOwner = m.owner;
+      for (const p of m.peers) addPeer(p);
+      last.flags = -1;
+      joined = true;
+      emit();
+      return;
+    }
+    case "j":
+      addPeer(m.peer);
+      last.flags = -1;
+      emit();
+      return;
+    case "l":
+      peers.delete(m.i);
+      emit();
+      return;
+    case "u": {
+      const peer = peers.get(m.i);
+      if (!peer) return;
+      const now = performance.now();
+      peer.from = peer.to;
+      peer.to = { p: new Vector3(m.p[0], m.p[1], m.p[2]), y: m.y, t: now };
+      peer.flags = m.f;
+      return;
+    }
+    case "b": {
+      remoteBall.p.set(m.p[0], m.p[1], m.p[2]);
+      remoteBall.v.set(m.v[0], m.v[1], m.v[2]);
+      remoteBall.held = !!m.h;
+      remoteBall.at = performance.now();
+      remoteBall.valid = true;
+      return;
+    }
+    case "bo": {
+      const lost = ballOwner === myIndex && m.i !== myIndex;
+      ballOwner = m.i;
+      if (m.i === null) remoteBall.valid = false;
+      if (lost) onLostBall?.();
+      return;
+    }
+    case "x": {
+      // full / over budget / flooding: stop trying for a while and stay single-player
+      retries = m.r === "full" ? 4 : 8;
+      teardown();
+      return;
+    }
+  }
+};
+
+const addPeer = (info: PeerInfo) => {
+  if (myIndex !== null && info.i === myIndex) return;
+  const now = performance.now();
+  const p = new Vector3(0, 0, 0);
+  peers.set(info.i, {
+    i: info.i,
+    name: info.n,
+    skin: info.s,
+    from: { p: p.clone(), y: 0, t: now },
+    to: { p: p.clone(), y: 0, t: now },
+    flags: 0,
+  });
+};
+
+const connect = () => {
+  if (transport || connecting || !netEnabled()) return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  if (performance.now() < retryAt) return;
+  const profile = getProfile();
+  if (!profile) return; // no character yet — nothing to show other people
+
+  connecting = true;
+  transport = makeTransport({
+    onOpen: () => {
+      connecting = false;
+      retries = 0;
+      send({ t: "j", id: getClientId(), n: profile.name, s: profile.skin });
+      keepaliveTimer = setInterval(() => {
+        if (joined) send({ t: "k" });
+      }, KEEPALIVE_MS);
+    },
+    onMessage,
+    onClose: () => {
+      // exponential backoff, capped — a room that is down must not turn into a reconnect storm
+      retries = Math.min(retries + 1, 8);
+      retryAt = performance.now() + Math.min(30_000, 1000 * 2 ** retries);
+      teardown();
+    },
+  });
+};
+
+/** Called once the character screen is dismissed. Safe to call repeatedly. */
+export const startNet = () => {
+  if (!netEnabled()) return;
+  lastActivity = performance.now();
+  connect();
+};
+
+export const stopNet = () => {
+  retryAt = 0;
+  retries = 0;
+  teardown();
+};
+
+if (typeof document !== "undefined") {
+  // A backgrounded tab must cost nothing at all.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) teardown();
+    else if (lastActivity) {
+      retryAt = 0;
+      retries = 0;
+      connect();
+    }
+  });
+}
+
+// ---------- outbound state ----------
+const last = { x: 0, y: 0, z: 0, yaw: 0, flags: -1, t: 0 };
+const stateClock = { t: 0 };
+const ballClock = { t: 0 };
+const MIN_INTERVAL = 1000 / SEND_HZ;
+
+const throttle = (clock: { t: number }) => {
+  const now = performance.now();
+  if (now - clock.t < MIN_INTERVAL) return false;
+  clock.t = now;
+  return true;
+};
+
+/** Position/yaw movement below these is not worth a packet. The room is ~6 cm per unit. */
+const POS_EPS = 0.6;
+const YAW_EPS = 0.02;
+
+export const flagsFor = (moving: boolean, crouch: boolean, hasBall: boolean, sprint: boolean) =>
+  (moving ? F_MOVING : 0) | (crouch ? F_CROUCH : 0) | (hasBall ? F_BALL : 0) | (sprint ? F_SPRINT : 0);
+
+/**
+ * Called every frame by Player.tsx. Sends only when something actually changed and at most
+ * SEND_HZ times a second — a player reading the room sends nothing, which is most of a visit.
+ */
+export const sendState = (pos: Vector3, yaw: number, flags: number) => {
+  if (!netEnabled()) return;
+  const now = performance.now();
+
+  const moved = Math.abs(pos.x - last.x) > POS_EPS || Math.abs(pos.y - last.y) > POS_EPS || Math.abs(pos.z - last.z) > POS_EPS;
+  const turned = Math.abs(yaw - last.yaw) > YAW_EPS;
+  const changed = moved || turned || flags !== last.flags;
+
+  if (changed) lastActivity = now;
+  // long enough with nobody touching the controls: hang up entirely and reconnect on the next move
+  if (transport && now - lastActivity > IDLE_MS) {
+    teardown();
+    return;
+  }
+  if (!transport) {
+    if (changed) connect();
+    return;
+  }
+  if (!joined || !changed) return;
+  // Alone in the room, which at low traffic is most visits: keep the socket open so we hear
+  // about an arrival, but send nothing. Drops a solo visit from ~800 packets to ~12 keepalives.
+  if (peers.size === 0) return;
+  if (!throttle(stateClock)) return;
+
+  last.x = pos.x;
+  last.y = pos.y;
+  last.z = pos.z;
+  last.yaw = yaw;
+  last.flags = flags;
+  send({ t: "u", p: packVec(pos.x, pos.y, pos.z) as Vec3, y: Math.round(yaw * 1000) / 1000, f: flags });
+};
+
+export { F_BALL, F_CROUCH, F_MOVING, F_SPRINT };

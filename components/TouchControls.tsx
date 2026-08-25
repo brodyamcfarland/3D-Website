@@ -17,6 +17,8 @@ const Joystick = () => {
     setKnob({ x, y });
     input.right = x / RADIUS;
     input.forward = -y / RADIUS;
+    // no shift key on a phone: the joystick always runs
+    input.sprint = len > 0;
   };
 
   return (

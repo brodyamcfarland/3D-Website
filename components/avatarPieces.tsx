@@ -1,5 +1,6 @@
-import { useMemo } from "react";
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from "three";
+import { useFrame } from "@react-three/fiber";
+import { RefObject, useMemo, useRef } from "react";
+import { CanvasTexture, Group, RepeatWrapping, SRGBColorSpace } from "three";
 import { AvatarSkin } from "../lib/profileShared";
 
 /** Shared avatar wardrobe pieces — used by BOTH the in-game rig (Player.tsx) and the
@@ -569,5 +570,85 @@ export const NamePlate = ({ text, sub, width = 7 }: { text: string; sub?: string
       <planeGeometry args={[width, width * (sub ? 0.375 : 0.25)]} />
       <meshBasicMaterial map={tex} transparent depthWrite={false} />
     </mesh>
+  );
+};
+
+/**
+ * Third-person avatar for other people in the room. Identical wardrobe pieces and identical
+ * joint positions to AvatarFigure — it lives next to it so a redesign touches both at once —
+ * but the arms and legs swing. A remote player gliding around with stiff legs reads as a bug,
+ * and the walk cycle is most of what sells presence.
+ *
+ * `swing` is advanced by the caller from the peer's apparent speed (see RemotePlayers.tsx), so
+ * the cycle stays in step with how fast they are really moving without the wire ever carrying it.
+ * The caller also decays it toward zero when they stop, which settles the limbs into a stand.
+ */
+export const WalkingAvatar = ({
+  skin,
+  swing,
+  carrying,
+  hawaiianMap,
+}: {
+  skin: AvatarSkin;
+  swing: RefObject<number>;
+  /** holding the basketball: the right arm tucks up and forward instead of swinging */
+  carrying?: RefObject<boolean>;
+  hawaiianMap?: CanvasTexture | null;
+}) => {
+  const legL = useRef<Group>(null);
+  const legR = useRef<Group>(null);
+  const armL = useRef<Group>(null);
+  const armR = useRef<Group>(null);
+
+  useFrame(() => {
+    const a = Math.sin(swing.current) * 0.7;
+    if (legL.current) legL.current.rotation.x = a;
+    if (legR.current) legR.current.rotation.x = -a;
+    const hold = carrying?.current ? 1 : 0;
+    // arms counter-swing the legs; the right one lifts and holds when carrying the ball
+    if (armL.current) armL.current.rotation.x = -a * 0.8;
+    if (armR.current) armR.current.rotation.x = -a * 0.8 * (1 - hold) - hold * 1.35;
+  });
+
+  return (
+    <group>
+      <group position={[0, 28.5, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[8, 8, 8]} />
+          <meshStandardMaterial color={skin.tone} />
+        </mesh>
+        {[-1.8, 1.8].map((ex, i) => (
+          <mesh key={i} position={[ex, 0.6, -4.02]} rotation={[0, Math.PI, 0]}>
+            <planeGeometry args={[1.2, 1.6]} />
+            <meshStandardMaterial color="#111" />
+          </mesh>
+        ))}
+        <mesh position={[0, -2, -4.02]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3, 0.5]} />
+          <meshStandardMaterial color="#7a3b2e" />
+        </mesh>
+        <HatMesh skin={skin} />
+        {skin.shades && <MemeShades />}
+      </group>
+      <TorsoMesh skin={skin} hawaiianMap={hawaiianMap} />
+      <group ref={legL} position={[-2.4, 12, 2]}>
+        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
+      </group>
+      <group ref={legR} position={[2.4, 12, 2]}>
+        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
+      </group>
+      <group ref={armL} position={[-6.6, 23, 1]} rotation={[0, 0, 0.12]}>
+        <mesh position={[0, -6, 0]} castShadow>
+          <boxGeometry args={[2.8, 12, 2.8]} />
+          <meshStandardMaterial color={skin.tone} />
+        </mesh>
+      </group>
+      <group ref={armR} position={[6.6, 23, 1]} rotation={[0, 0, -0.12]}>
+        <mesh position={[0, -6, 0]} castShadow>
+          <boxGeometry args={[2.8, 12, 2.8]} />
+          <meshStandardMaterial color={skin.tone} />
+        </mesh>
+      </group>
+    </group>
   );
 };

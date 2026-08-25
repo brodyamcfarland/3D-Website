@@ -44,3 +44,18 @@ next-env.d.ts
 AGENTS.md
 
 .env*
+
+# cloudflare worker (realtime/) — its own install + local state
+realtime/node_modules
+realtime/.wrangler
+realtime/.wrangler-dryrun
+
+# OpenNext
+.open-next
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+
+!.env.example

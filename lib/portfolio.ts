@@ -69,6 +69,7 @@ export const skills: Skill[] = [
   "redux:Redux",
   "socketio:Socket.io",
   "thirdweb:Thirdweb",
+  "claude:Claude",
 ].map((s) => {
   const [id, label] = s.split(":");
   return { id, label, texture: `/textures/skills/${id}.png` };

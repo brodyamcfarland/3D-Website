@@ -2,7 +2,7 @@ import { useBox, useCylinder } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { BackSide, Euler, Group, Mesh, PointLight, Quaternion, Vector2, Vector3 } from "three";
+import { BackSide, Euler, ExtrudeGeometry, Group, Mesh, PointLight, Quaternion, Shape, Vector2, Vector3 } from "three";
 import { registerInteractable } from "../lib/interact";
 import { isAsleep, isNight, sleep } from "../lib/daynight";
 import { getViewing, player, setViewing } from "../lib/player";
@@ -365,7 +365,11 @@ const Bed = () => {
         radius: 15, // right up against the bed
         anchor: () => new Vector3(BED_X, totalH + 10, BED_Z - 6),
         label: () =>
-          player.action || isAsleep() || !looking.current || !questAvailable("sleep") ? null : isNight() ? "go to sleep (wake up to daytime)" : "go to sleep (wake up at night)",
+          player.action || isAsleep() || !looking.current || !questAvailable("sleep")
+            ? null
+            : isNight()
+              ? "go to sleep (wake up to daytime)"
+              : "go to sleep (wake up at night)",
         onUse: () => {
           bump("sleeps");
           sleep().then(() => completeQuest("sleep"));
@@ -514,6 +518,113 @@ const DogRamp = () => {
   );
 };
 
+// ---------- skateboard rack on the left wall (-x), above the bed ----------
+// One horizontal steel mount across the wall: three decks hang vertically off it, side by side,
+// grip side (black) to the wall, popsicle nose and tail kicking back toward it.
+const DECK_L = 15; // tip to tip (a 32" deck at 1u ≈ 5.5 cm)
+const DECK_W = 4.2;
+const DECK_T = 0.7;
+const GRIP_T = 0.12;
+const KICK = 0.42; // radians the nose / tail lift off the deck plane
+const DECK_GAP = 8.5; // centre-to-centre spacing along the wall
+const DECK_Y = 37; // centre height: clear of the 28-high headboard, under the crown
+const DECK_COLORS = ["#4ec2e2", "#d97757", "#efe7db"];
+const DECK_X = 3.4; // deck face out from the wall
+const RACK_Z = BED_Z; // centred on the bed below
+const MID = 8; // flat middle; the two kicked ends make up the rest of DECK_L
+const END = 3.8;
+const HINGE = MID / 2 - 0.3; // ends overlap the middle slightly so the bend has no gap
+
+/** Popsicle end: straight sides tapering into a half-round tip. `dir` runs it up (nose) or down (tail). */
+const endShape = (dir: 1 | -1) => {
+  const tip = DECK_W * 0.86,
+    r = tip / 2;
+  const s = new Shape();
+  s.moveTo(-DECK_W / 2, 0);
+  s.lineTo(-tip / 2, dir * (END - r));
+  s.absarc(0, dir * (END - r), r, Math.PI, 0, dir === 1);
+  s.lineTo(DECK_W / 2, 0);
+  s.closePath();
+  return s;
+};
+const extrude = (dir: 1 | -1, depth: number) => new ExtrudeGeometry(endShape(dir), { depth, bevelEnabled: false, curveSegments: 10 });
+// one geometry each, shared by all three decks
+const END_GEO = { 1: extrude(1, DECK_T), [-1]: extrude(-1, DECK_T) };
+const END_GRIP_GEO = { 1: extrude(1, GRIP_T), [-1]: extrude(-1, GRIP_T) };
+
+const steelMat = <meshStandardMaterial color="#2b2c30" roughness={0.45} metalness={0.7} />;
+const gripMat = <meshStandardMaterial color="#141416" roughness={1} />;
+
+/** A deck stood on its tail, underside (graphic) facing the room, grip against the wall. */
+const Deck = ({ z, color }: { z: number; color: string }) => {
+  const deckMat = <meshStandardMaterial color={color} roughness={0.45} />;
+  return (
+    <group position={[DECK_X, DECK_Y, z]}>
+      {/* flat middle */}
+      <mesh castShadow>
+        <boxGeometry args={[DECK_T, MID, DECK_W]} />
+        {deckMat}
+      </mesh>
+      <mesh position={[-DECK_T / 2 - GRIP_T / 2 - 0.02, 0, 0]}>
+        <boxGeometry args={[GRIP_T, MID, DECK_W]} />
+        {gripMat}
+      </mesh>
+      {/* nose (up) and tail (down), hinged off the middle and kicked back toward the wall */}
+      {([1, -1] as const).map((s) => (
+        <group key={s} position={[0, s * HINGE, 0]} rotation={[0, 0, s * KICK]}>
+          <mesh position={[-DECK_T / 2, 0, 0]} rotation={[0, Math.PI / 2, 0]} geometry={END_GEO[s]} castShadow>
+            {deckMat}
+          </mesh>
+          <mesh position={[-DECK_T / 2 - GRIP_T - 0.02, 0, 0]} rotation={[0, Math.PI / 2, 0]} geometry={END_GRIP_GEO[s]}>
+            {gripMat}
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+};
+
+const DeckBody = ({ z }: { z: number }) => {
+  useBox(() => ({ type: "Static", position: [-HALF + DECK_X - 0.6, DECK_Y, RACK_Z + z], args: [DECK_T + 2.4, DECK_L, DECK_W] }));
+  return null;
+};
+
+const RAIL_SPAN = DECK_GAP * 2 + DECK_W + 6; // rail runs a little past the outer decks
+const CLIP_Y = DECK_Y + MID / 2 - 1.6; // the single horizontal run, up at the noses
+const GRIP_FACE = DECK_X - DECK_T / 2 - GRIP_T - 0.02; // back of the deck: where the grip tape sits
+const ARM = GRIP_FACE - 0.05; // brackets stop just shy of the grip instead of running through the deck
+
+const SkateRack = () => (
+  <>
+    {[-DECK_GAP, 0, DECK_GAP].map((z) => (
+      <DeckBody key={z} z={z} />
+    ))}
+    <group position={[-HALF, 0, RACK_Z]}>
+      {/* horizontal mount: one wall-plate run across the top, the decks hang off it */}
+      <mesh position={[0.5, CLIP_Y, 0]}>
+        <boxGeometry args={[1, 3.4, RAIL_SPAN]} />
+        {steelMat}
+      </mesh>
+      {[-DECK_GAP, 0, DECK_GAP].map((z, i) => (
+        <group key={z}>
+          <Deck z={z} color={DECK_COLORS[i]} />
+          {/* clip: a short arm off the plate, capped by a pad that rests against the grip tape */}
+          <group position={[0, CLIP_Y, z]}>
+            <mesh position={[ARM / 2, 0, 0]} castShadow>
+              <boxGeometry args={[ARM, 1.1, 1.6]} />
+              {steelMat}
+            </mesh>
+            <mesh position={[ARM - 0.12, 0, 0]}>
+              <boxGeometry args={[0.3, 2.2, 2.6]} />
+              {steelMat}
+            </mesh>
+          </group>
+        </group>
+      ))}
+    </group>
+  </>
+);
+
 // ---------- whiteboard on the near wall, between the hoop and the fridge ----------
 const WB_W = 50;
 const WB_H = 26;
@@ -645,7 +756,8 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
       const lx = Math.max(-25, Math.min(25, (0.5 - anc.x / BOARD_W) * WB_W));
       const ly = Math.min(15, (0.5 - anc.y / BOARD_H) * WB_H);
       artistTarget.set(lx, ly + Math.sin(t * 1.8 + anc.x * 0.13) * 0.12, -1.6 - a.rank * 0.12);
-      if (a.scale < 0.05) g.position.copy(artistTarget); // snap while invisible, glide once shown
+      if (a.scale < 0.05)
+        g.position.copy(artistTarget); // snap while invisible, glide once shown
       else g.position.lerp(artistTarget, k);
       g.scale.setScalar(a.scale * (a.rank === 0 ? 1 : 0.82));
       g.visible = a.scale > 0.02;
@@ -799,6 +911,7 @@ const Furniture = () => (
     <SideTable />
     <Bed />
     <DogRamp />
+    <SkateRack />
     <Whiteboard />
     <Vent />
   </>

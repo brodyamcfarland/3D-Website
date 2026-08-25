@@ -1,0 +1,22 @@
+name = "portfolio-room"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Durable Objects on the Workers FREE plan require the SQLite-backed storage backend
+# (new_sqlite_classes below). Do not switch this to new_classes — that one is paid-plan only.
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[vars]
+# Lock the room to your own sites so the URL can't be borrowed as free infrastructure.
+# Entries are an exact origin or a wildcard suffix. Empty = allow anything.
+#   *.vercel.app      — preview builds get a fresh hostname every deploy
+#   http://localhost:4000 — the dev server (npm run dev); without it local testing is blocked
+ALLOWED_ORIGINS = "https://3d.brodymcfarland.com,*.vercel.app,http://localhost:4000"
+
+# No [observability] / logpush: both cost money on paid plans and neither is needed here.

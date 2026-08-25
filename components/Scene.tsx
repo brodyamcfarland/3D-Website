@@ -8,6 +8,7 @@ import Fan from "./Fan";
 import Furniture from "./Furniture";
 import Hoop from "./Hoop";
 import Player from "./Player";
+import RemotePlayers from "./RemotePlayers";
 import PromptLabel from "./PromptLabel";
 import { MoodAmbient } from "./MoodLights";
 import Room from "./Room";
@@ -23,7 +24,8 @@ const Scene = ({ setLoading, children }: Props) => {
   return (
     <Canvas
       dpr={q.dpr}
-      camera={{ position: [0, 29, 90], fov: 75, near: 0.5, far: 800 }}
+      // phones are tall and narrow, so a wider vertical FOV is what buys back the view to the sides
+      camera={{ position: [0, 29, 90], fov: q.isTouch ? 88 : 75, near: 0.5, far: 800 }}
       gl={{ antialias: q.tier === "high", powerPreference: "high-performance" }}
       performance={{ min: 0.5 }}
       shadows={q.shadows}
@@ -50,6 +52,8 @@ const Scene = ({ setLoading, children }: Props) => {
             <Fan />
             {children}
             <Player setLoading={setLoading} />
+            {/* everyone else in the room — renders nothing when multiplayer is off or you are alone */}
+            <RemotePlayers />
             <PromptLabel />
           </Physics>
           <Preload all />

@@ -14,6 +14,7 @@ import { recordBasket } from "../lib/score";
 import { completeQuest } from "../lib/quests";
 import { HatMesh, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
 import { go } from "../lib/navigate";
+import { claimBall, flagsFor, netEnabled, ownsBall, remoteBall, sendBall, sendState, setOnLostBall, startNet, stopNet } from "../lib/net";
 import { targets } from "../lib/portfolio";
 import { toggleFullscreen } from "../lib/fullscreen";
 import { playBounce, playFootstep, playSfx } from "../lib/sfx";
@@ -35,7 +36,7 @@ const GROUP_WORLD = 1;
 const GROUP_PLAYER = 2;
 const GROUP_BALL = 4;
 
-const PLAYER_R = 10; // physics sphere radius
+export const PLAYER_R = 10; // physics sphere radius
 const EYE = 29; // eye height above the floor
 const WALK = 80;
 const JUMP = 64; // tuned to the -120 gravity in Scene.tsx (same apex height as 45 was at -60, half the hang time)
@@ -58,6 +59,7 @@ const tiltQ = new Quaternion();
 const tiltE = new Euler();
 const phoneE = new Euler();
 const phoneOff = new Vector3();
+const tmpBall = new Vector3();
 
 const SPAWN: [number, number, number] = [DOOR_X, PLAYER_R, HALF - 22]; // just inside the bedroom door
 
@@ -85,6 +87,21 @@ const Avatar = ({
   const rightArm = useRef<Group>(null);
   const leftLeg = useRef<Group>(null);
   const rightLeg = useRef<Group>(null);
+  const hat = useRef<Group>(null);
+
+  // Hats sit proud of the head, so a tall one (chef, cowboy) hangs into the first-person view.
+  // three calls scene.onBeforeRender for every pass, so the hat can be hidden from the player's own
+  // camera while still showing up in the closet mirrors, which render from their own camera.
+  const getState = useThree((s) => s.get);
+  useEffect(() => {
+    const { scene } = getState();
+    scene.onBeforeRender = (_gl, _scene, cam) => {
+      if (hat.current) hat.current.visible = cam !== getState().camera;
+    };
+    return () => {
+      scene.onBeforeRender = () => {};
+    };
+  }, [getState]);
 
   useFrame(() => {
     const s = swing.current;
@@ -155,7 +172,10 @@ const Avatar = ({
           <meshStandardMaterial color={skin} />
         </mesh>
         {/* Every feature is a single-sided plane facing outward, so nothing renders from inside the head. */}
-        <HatMesh skin={look} />
+        {/* the hat is the exception: it stands above the head, so it is hidden from our own camera (see above) */}
+        <group ref={hat}>
+          <HatMesh skin={look} />
+        </group>
 
         {/* eyes + mouth on the front face (-z) */}
         {[-1.8, 1.8].map((ex, i) => (
@@ -291,6 +311,8 @@ const Player = ({ setLoading }: Props) => {
 
   // ---------- ball ----------
   const held = useRef(false);
+  const followingRemote = useRef(false);
+  const netBooted = useRef(false);
   const thrownAt = useRef(0);
   const scored = useRef(false);
   const lastBallY = useRef(0);
@@ -315,7 +337,10 @@ const Player = ({ setLoading }: Props) => {
   useEffect(() => ball.velocity.subscribe((v) => ballVel.current.set(v[0], v[1], v[2])), [ball]);
 
   const pickUp = useCallback(() => {
+    claimBall(); // optimistic — the room refuses if someone else already has it, and setOnLostBall drops it
     held.current = true;
+    followingRemote.current = false;
+    ball.mass.set(8);
     ball.collisionResponse.set(false);
     ball.velocity.set(0, 0, 0);
     ball.angularVelocity.set(0, 0, 0);
@@ -329,16 +354,28 @@ const Player = ({ setLoading }: Props) => {
         position: ballSpot.current,
         radius: 26,
         anchor: () => ballSpot.current.clone().add(new Vector3(0, BALL_R + 3, 0)),
-        label: () => (held.current || player.action ? null : "pick up the basketball"),
+        label: () => (held.current || player.action || (!ownsBall() && remoteBall.held) ? null : "pick up the basketball"),
         onUse: () => pickUp(),
       }),
     [pickUp],
   );
 
   useEffect(() => {
+    if (!netEnabled()) return;
+    // losing the ball mid-hold means someone else's claim landed first — let go of it
+    setOnLostBall(() => {
+      held.current = false;
+    });
+    return () => {
+      setOnLostBall(null);
+      stopNet();
+    };
+  }, []);
+
+  useEffect(() => {
     onHit.current = (name) => {
       const href = targets[name];
-      if (!href || navigating.current || held.current) return;
+      if (!href || navigating.current || held.current || !ownsBall()) return;
       navigating.current = true;
       setLoading(true);
       pickUp();
@@ -554,6 +591,15 @@ const Player = ({ setLoading }: Props) => {
     const p = pos.current;
     playerPos.copy(p);
     playerView.yaw = yaw.current;
+    if (netEnabled() && player.started) {
+      // connect as soon as the character screen is gone, not on first input — otherwise someone
+      // who loads in and stands still sees an empty room
+      if (!netBooted.current) {
+        netBooted.current = true;
+        startNet();
+      }
+      sendState(p, yaw.current, flagsFor(moving, input.crouch, held.current, input.sprint));
+    }
     cam.position.set(p.x, p.y - PLAYER_R + EYE - drop + (moving ? Math.sin(bob.current * 2) * 0.6 : 0), p.z);
     cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
     if (viewTarget) {
@@ -660,7 +706,27 @@ const Player = ({ setLoading }: Props) => {
     }
     player.hasBall = held.current;
     ballSpot.current.copy(ballPos.current);
-    if (held.current && hand.current) {
+    const mineBall = ownsBall();
+    if (!mineBall) {
+      // Someone else is simulating the ball. Drive our copy from their broadcast pose and let it
+      // coast along the last known velocity between packets, so an 8 Hz stream still reads as a
+      // smooth arc. Mass 0 keeps the local solver from fighting the snap (and from making the
+      // ball rattle off our furniture at a position the owner never sent).
+      if (held.current) held.current = false;
+      if (!followingRemote.current) {
+        followingRemote.current = true;
+        ball.mass.set(0);
+        ball.collisionResponse.set(false);
+      }
+      if (remoteBall.valid) {
+        const age = Math.min(0.3, (performance.now() - remoteBall.at) / 1000);
+        tmpBall.copy(remoteBall.p).addScaledVector(remoteBall.v, age);
+        ball.position.set(tmpBall.x, tmpBall.y, tmpBall.z);
+        ball.velocity.set(0, 0, 0);
+      }
+      lastBallY.current = ballPos.current.y;
+      scored.current = true; // never score off a ball we are not simulating
+    } else if (held.current && hand.current) {
       hand.current.getWorldPosition(tmpHand);
       ball.wakeUp();
       ball.position.set(tmpHand.x, tmpHand.y, tmpHand.z);
@@ -689,6 +755,19 @@ const Player = ({ setLoading }: Props) => {
         bump("shots");
       }
     } else {
+      if (followingRemote.current) {
+        followingRemote.current = false;
+        ball.mass.set(8);
+        ball.collisionResponse.set(true);
+        if (remoteBall.valid) {
+          ball.velocity.set(remoteBall.v.x, remoteBall.v.y, remoteBall.v.z);
+        } else {
+          // the owner disconnected: put it back rather than leaving it frozen mid-air
+          ball.position.set(...BALL_START);
+          ball.velocity.set(0, 0, 0);
+        }
+        scored.current = false;
+      }
       if (player.held !== "phone") {
         input.throwQueued = false;
         input.charging = false;
@@ -710,6 +789,7 @@ const Player = ({ setLoading }: Props) => {
         ball.velocity.set(0, 0, 0);
       }
     }
+    if (mineBall) sendBall(ballPos.current, ballVel.current, held.current);
   });
 
   const ballTex = useTexture("/textures/room/basketball.jpg");

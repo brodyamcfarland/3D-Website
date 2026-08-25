@@ -58,6 +58,7 @@ const skills = {
   redux: icons.siRedux,
   socketio: icons.siSocketdotio,
   thirdweb: icons.siThirdweb,
+  claude: icons.siClaude,
 };
 for (const [name, icon] of Object.entries(skills)) await logo(icon, join(skillsDir, `${name}.png`));
 
@@ -340,6 +341,7 @@ console.log("full screenshots generated");
     redux: "Redux",
     socketio: "Socket.io",
     thirdweb: "Thirdweb",
+    claude: "Claude",
   };
   const ids = Object.keys(names);
   const cols = 2,

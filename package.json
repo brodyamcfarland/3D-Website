@@ -4,13 +4,23 @@
   "private": true,
   "author": "Brody McFarland",
   "scripts": {
-    "dev": "next dev -p 4000",
     "build": "next build",
+    "dev": "next dev -p 4000",
     "start": "next start",
     "lint": "eslint .",
-    "assets": "node scripts/generate-assets.mjs"
+    "assets": "node scripts/generate-assets.mjs",
+    "rt:install": "cd realtime && npm install",
+    "rt:login": "cd realtime && npm install && npx wrangler login",
+    "rt:deploy": "cd realtime && npm install && npx wrangler deploy --config wrangler.toml",
+    "rt:dev": "cd realtime && npx wrangler dev --config wrangler.toml",
+    "rt:tail": "cd realtime && npx wrangler tail --config wrangler.toml",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "^1.20.2",
     "@react-three/cannon": "^6.6.0",
     "@react-three/drei": "^10.7.8",
     "@react-three/fiber": "^9.7.0",
@@ -35,6 +45,7 @@
     "sharp": "^0.35.3",
     "simple-icons": "^16.28.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "wrangler": "^4.125.0"
   }
 }
