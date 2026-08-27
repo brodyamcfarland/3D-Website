@@ -107,6 +107,10 @@ export interface Peer {
   from: { p: Vector3; y: number; t: number };
   to: { p: Vector3; y: number; t: number };
   flags: number;
+  /** False until the first position packet lands. A join packet carries no coordinates, so a peer
+   *  starts life at the room origin — which renders as a body standing waist-deep in the floor at
+   *  the centre of the room. RemotePlayers keeps them hidden until this flips. */
+  placed: boolean;
   /** current chat bubble; `until` is a performance.now() deadline, expired by the renderer */
   chat?: { text: string; until: number; at: number };
 }
@@ -248,6 +252,8 @@ let connecting = false;
 let joined = false;
 let retryAt = 0;
 let retries = 0;
+/** One-shot override for the next backoff, in ms (see the "dupe" kick). */
+let standDown = 0;
 let lastActivity = 0;
 let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -295,8 +301,13 @@ const onMessage = (m: ServerMsg) => {
       const peer = peers.get(m.i);
       if (!peer) return;
       const now = performance.now();
-      peer.from = peer.to;
-      peer.to = { p: new Vector3(m.p[0], m.p[1], m.p[2]), y: m.y, t: now };
+      const to = { p: new Vector3(m.p[0], m.p[1], m.p[2]), y: m.y, t: now };
+      // On the FIRST packet both ends of the interpolation are the new spot: the placeholder the
+      // peer was created with sits at the room origin, and lerping out of it would walk a body up
+      // through the floor in the middle of the room.
+      peer.from = peer.placed ? peer.to : { p: to.p.clone(), y: to.y, t: now };
+      peer.to = to;
+      peer.placed = true;
       peer.flags = m.f;
       return;
     }
@@ -333,6 +344,10 @@ const onMessage = (m: ServerMsg) => {
     case "x": {
       // full / over budget / flooding: stop trying for a while and stay single-player
       retries = m.r === "full" ? 4 : 8;
+      // "dupe" is this same device in another tab, and that tab is the one being looked at. Coming
+      // straight back would just kick it out again, and the two would trade the room back and forth
+      // every half minute — each swap parading a copy of your own avatar through the room.
+      if (m.r === "dupe") standDown = 5 * 60_000;
       teardown();
       return;
     }
@@ -350,6 +365,7 @@ const addPeer = (info: PeerInfo) => {
     from: { p: p.clone(), y: 0, t: now },
     to: { p: p.clone(), y: 0, t: now },
     flags: 0,
+    placed: false, // the origin above is a placeholder; nothing renders until a real packet lands
   });
 };
 
@@ -374,7 +390,8 @@ const connect = () => {
     onClose: () => {
       // exponential backoff, capped — a room that is down must not turn into a reconnect storm
       retries = Math.min(retries + 1, 8);
-      retryAt = performance.now() + Math.min(30_000, 1000 * 2 ** retries);
+      retryAt = performance.now() + (standDown || Math.min(30_000, 1000 * 2 ** retries));
+      standDown = 0;
       teardown();
     },
   });

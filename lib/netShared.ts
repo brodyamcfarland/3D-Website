@@ -101,7 +101,7 @@ export type ServerMsg =
   // chat carries no name: every client already has one from the join packet
   | { t: "m"; i: number; m: string }
   | { t: "s"; i: number; s: AvatarSkin }
-  | { t: "x"; r: "full" | "budget" | "flood" | "bad" };
+  | { t: "x"; r: "full" | "budget" | "flood" | "bad" | "dupe" };
 
 /** Positions are quantised to 2 decimals before sending — the room is ~6 cm per unit, so this is
  *  sub-millimetre and it keeps the JSON short. */

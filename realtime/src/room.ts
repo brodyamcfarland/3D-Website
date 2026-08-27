@@ -180,8 +180,9 @@ export class Room implements DurableObject {
       const skin = validSkin(msg.s) ? msg.s : DEFAULT_SKIN;
 
       const existing = this.peers();
-      // same device in two tabs: drop the older socket rather than showing a twin
-      for (const p of existing) if (p.a.id === msg.id) this.kick(p.ws, "bad");
+      // same device in two tabs: drop the older socket rather than showing a twin. Its own reason,
+      // so that tab knows it was replaced and stands down instead of bouncing straight back in.
+      for (const p of existing) if (p.a.id === msg.id) this.kick(p.ws, "dupe");
 
       const i = existing.reduce((max, p) => Math.max(max, p.a.i), 0) + 1;
       const peer: PeerInfo = { i, n: name, s: skin };
@@ -302,7 +303,7 @@ export class Room implements DurableObject {
     for (const p of this.peers()) if (now - p.a.seen > STALE_MS) this.kick(p.ws, "bad");
   }
 
-  private kick(ws: WebSocket, r: "full" | "budget" | "flood" | "bad") {
+  private kick(ws: WebSocket, r: "full" | "budget" | "flood" | "bad" | "dupe") {
     this.send(ws, { t: "x", r });
     try {
       ws.close(1008, r);

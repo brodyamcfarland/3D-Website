@@ -69,6 +69,15 @@ const RemotePlayer = ({ peer, showName }: { peer: Peer; showName: boolean }) => 
     const g = root.current;
     if (!g) return;
 
+    // A peer exists from the moment they join, but the join packet carries no coordinates — they
+    // sit at the room origin until their first movement packet, which draws a body standing in the
+    // floor in the middle of the room. Stay invisible (and out of the physics world) until then.
+    if (!peer.placed) {
+      g.visible = false;
+      return;
+    }
+    g.visible = true;
+
     // ---------- interpolate between the last two packets ----------
     const now = performance.now() - INTERP_MS;
     const span = peer.to.t - peer.from.t;
