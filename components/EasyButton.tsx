@@ -12,7 +12,7 @@ import { NamePlate } from "./avatarPieces";
 const centre = new Vector2(0, 0);
 
 /**
- * The "That was easy" button: black plastic base, dark collar and a big red dome that sinks
+ * The "Dave yo" button: black plastic base, dark collar and a big red dome that sinks
  * when pressed (E nearby), playing the clip at public/sfx/easy.mp3 — swap that file for any clip you like.
  * Sits on the dresser next to the TV; `position` is parent-local, `world` is for the prompt.
  */
@@ -34,7 +34,7 @@ const CAP_H = SPHERE_R * (1 - Math.cos(CAP_THETA));
 const PRESS = 0.5; // how far the dome sinks
 const USE_DIST = 26;
 
-/** white "easy" lettering, projected onto the dome as a decal */
+/** white "yo" lettering, projected onto the dome as a decal */
 const useLabelTexture = () =>
   useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -48,7 +48,7 @@ const useLabelTexture = () =>
     ctx.font = "700 92px Arial, Helvetica, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("easy", 128, 134);
+    ctx.fillText("yo", 128, 134);
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     return t;
@@ -74,7 +74,7 @@ const EasyButton = ({ position, world }: Props) => {
         position: new Vector3(wx, 0, wz),
         radius: USE_DIST,
         anchor: () => new Vector3(wx, wy + 4.5, wz),
-        label: () => (player.deskMode || player.action ? null : "press the easy button"),
+        label: () => (player.deskMode || player.action ? null : "press the yo button"),
         onUse: () => {
           pressedAt.current = performance.now();
           playSfx("click"); // plastic clack

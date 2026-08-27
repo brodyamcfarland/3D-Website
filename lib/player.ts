@@ -5,6 +5,10 @@ export const player = {
   held: null as null | "spicy" | "beer" | "phone",
   /** basketball currently in the right hand */
   hasBall: false,
+  /** performance.now() of the last throw; 0 = never thrown. Recall stays hidden for RECALL_DELAY after one. */
+  ballThrownAt: 0,
+  /** another player is holding the ball right now — recall must refuse rather than yank it out of their hands */
+  ballHeldByOther: false,
   /** one-shot arm animation currently playing */
   action: null as null | "drink" | "pet",
   /** seconds elapsed in the current action */
@@ -13,11 +17,23 @@ export const player = {
   deskMode: false,
   /** false until the character screen is dismissed — movement and game keys stay off */
   started: false,
+  /** a text field has the keyboard (chat). Movement and game keys stay off while it does — a flag
+   *  rather than stopPropagation because WeenyJump listens in the capture phase. */
+  typing: false,
   /** phone: on its stand, in the hand, or lying loose after a throw */
   phoneState: "stand" as "stand" | "held" | "loose",
   /** set by the Phone component: launch the phone from start with velocity vel */
   throwPhone: null as null | ((start: [number, number, number], vel: [number, number, number]) => void),
 };
+
+/** How long after a throw before the ball may be called back — long enough to watch the shot land. */
+export const RECALL_DELAY = 5000;
+
+/**
+ * Whether the ball can be called back right now. Refuses while someone else is holding it (recall used to
+ * claim it straight out of their hands from across the room) and for RECALL_DELAY after your own throw.
+ */
+export const canRecallBall = () => !player.hasBall && !player.ballHeldByOther && performance.now() - player.ballThrownAt > RECALL_DELAY;
 
 export const startAction = (a: "drink" | "pet") => {
   if (player.action) return false;

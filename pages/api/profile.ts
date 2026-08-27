@@ -1,6 +1,18 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
-import { CLIENT_ID_RE, cleanName, HofEntry, PlayerProfile, validSkin } from "../../lib/profileShared";
+import { adminDenied, getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
+import {
+  CLIENT_ID_RE,
+  cleanName,
+  HofEntry,
+  LOCKED_HATS,
+  LOCKED_TOPS,
+  PlayerProfile,
+  skinAllowed,
+  unlockedHats,
+  unlockedTops,
+  type Unlocks,
+  validSkin,
+} from "../../lib/profileShared";
 
 export const config = { api: { bodyParser: { sizeLimit: "8kb" } } };
 
@@ -59,6 +71,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!name) return res.status(400).json({ error: "bad name" });
       if (!validSkin(body?.skin)) return res.status(400).json({ error: "bad skin" });
 
+      // Champion gear is in the HATS/TOPS allowlists (validSkin has to accept it for anyone wearing
+      // it), so this is what actually stops a hand-rolled POST from handing itself the jersey.
+      const skin = body!.skin as PlayerProfile["skin"];
+      // Every gated item has to appear in this condition or its check never runs: skinAllowed knows
+      // about the shades, but nothing was asking it about them.
+      if (LOCKED_HATS.includes(skin.hat) || LOCKED_TOPS.includes(skin.top) || skin.cig || skin.shades || skin.miniShades) {
+        const raw = await db.hget<unknown>(KEY.unlocks, clientId);
+        let earned: Unlocks = {};
+        try {
+          const v: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (v && typeof v === "object") earned = v as Unlocks;
+        } catch {
+          /* unparsable → treat as nothing earned */
+        }
+        if (!skinAllowed(skin, earned)) {
+          // name the offenders — a generic refusal is impossible to act on when three separate
+          // items can trigger it and only one of them is actually the problem
+          const locked = [
+            LOCKED_HATS.includes(skin.hat) && !unlockedHats(earned).includes(skin.hat) ? skin.hat : null,
+            LOCKED_TOPS.includes(skin.top) && !unlockedTops(earned).includes(skin.top) ? skin.top : null,
+            skin.cig && !earned.cig ? "cigarette" : null,
+            skin.shades && !earned.shades ? "shades" : null,
+            skin.miniShades && !earned.shades ? "mini shades" : null,
+          ].filter(Boolean);
+          return res.status(403).json({ error: "not unlocked", locked });
+        }
+      }
+
       const existing = parseProfile(await db.hget<unknown>(PROFILES, clientId));
       if (!existing) {
         // creation brake: a handful of fresh characters per IP per day is plenty
@@ -76,10 +116,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === "DELETE") {
       // admin: remove a profile (e.g. a name that slipped the filter)
-      const key = process.env.WHITEBOARD_ADMIN_KEY;
-      const given = req.headers["x-wb-admin"];
-      if (!key) return res.status(404).json({ error: "not found" });
-      if (typeof given !== "string" || given !== key) return res.status(401).json({ error: "unauthorized" });
+      const denied = adminDenied(req);
+      if (denied) return res.status(denied).json({ error: denied === 404 ? "not found" : "unauthorized" });
       const clientId = req.query.clientId;
       if (typeof clientId !== "string" || !CLIENT_ID_RE.test(clientId)) return res.status(400).json({ error: "bad clientId" });
       await db.hdel(PROFILES, clientId);

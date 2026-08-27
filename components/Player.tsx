@@ -2,19 +2,21 @@ import { useSphere } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRouter } from "next/router";
-import { Dispatch, SetStateAction, useCallback, useEffect, useRef } from "react";
+import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from "three";
+import { type ActionKind, setHudActions, shortLabel } from "../lib/action";
 import { cursor } from "../lib/desk";
+import { getSettings, useSettings } from "../lib/settings";
 import { beginCharge, chargeLevel, input, playerPos, playerView, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
-import { getViewing, player, setViewing, viewTarget } from "../lib/player";
+import { canRecallBall, getViewing, player, setViewing, viewTarget } from "../lib/player";
 import { useProfile } from "../lib/profile";
-import { DEFAULT_SKIN } from "../lib/profileShared";
+import { DEFAULT_SKIN, wearsMiniShades } from "../lib/profileShared";
 import { recordBasket } from "../lib/score";
 import { completeQuest } from "../lib/quests";
-import { HatMesh, LegMeshes, MemeShades, TorsoMesh } from "./avatarPieces";
+import { ChatBubble, Cigarette, HatMesh, LegMeshes, MemeShades, MiniShades, TorsoMesh } from "./avatarPieces";
 import { go } from "../lib/navigate";
-import { claimBall, flagsFor, netEnabled, ownsBall, remoteBall, sendBall, sendState, setOnLostBall, startNet, stopNet } from "../lib/net";
+import { claimBall, flagsFor, myChat, netEnabled, ownsBall, remoteBall, sendBall, sendState, setOnLostBall, startNet, stopNet } from "../lib/net";
 import { targets } from "../lib/portfolio";
 import { toggleFullscreen } from "../lib/fullscreen";
 import { playBounce, playFootstep, playSfx } from "../lib/sfx";
@@ -31,10 +33,13 @@ interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;
 }
 
-// Collision groups: player and ball must not collide with each other.
+// Collision groups: you and the ball never collide (you carry it), and you never collide with other
+// players either — walking through someone is deliberate, so a spawn can't wedge two bodies together.
+// Remote players exist in the physics world *only* to bounce the ball off, hence a mask of GROUP_BALL alone.
 const GROUP_WORLD = 1;
 const GROUP_PLAYER = 2;
-const GROUP_BALL = 4;
+export const GROUP_BALL = 4;
+export const GROUP_REMOTE = 8;
 
 export const PLAYER_R = 10; // physics sphere radius
 const EYE = 29; // eye height above the floor
@@ -48,6 +53,9 @@ export const BALL_R = 3.5;
 // throw speeds scale with sqrt(gravity): same range as the old 60/190 at -60 gravity, much flatter faster arcs
 const THROW_MIN = 85; // release with no charge
 const THROW_MAX = 265; // fully charged
+const RECALL_CLAIM_MS = 600; // how long to wait for the room to confirm our claim before giving up
+const RECALL_FLY_MS = 450; // how long the ball takes to arc back into the hand
+const RECALL_LIFT = 26; // extra height at the midpoint of that arc, so it sails over the furniture
 const BALL_START: [number, number, number] = [TABLE_X, TABLE_H + BALL_R + 1, TABLE_Z]; // resting on the side table
 
 // scratch vectors reused every frame (module scope so the frame loop may mutate them)
@@ -60,10 +68,35 @@ const tiltE = new Euler();
 const phoneE = new Euler();
 const phoneOff = new Vector3();
 const tmpBall = new Vector3();
+const ZERO = new Vector3(); // the recall arc is positional, so peers get no velocity to extrapolate along
 
 const SPAWN: [number, number, number] = [DOOR_X, PLAYER_R, HALF - 22]; // just inside the bedroom door
 
 let lastStride = 0; // footstep tracker (a step at each half leg-swing cycle)
+
+/**
+ * Your own chat bubble, floating above your avatar. You can't see it from inside your own head — the
+ * point of it is the closet mirrors, which is where you read back what you just said.
+ *
+ * Deliberately NOT a <Billboard> like the remote players' bubbles: drei's Billboard orients toward
+ * the main camera, so in a mirror pass it turns edge-on and the single-sided plane vanishes. Instead
+ * it's pinned facing the avatar's front (local -z, the same convention as the face and the shades),
+ * which is the way you're looking when you stand at a mirror.
+ */
+const MyChatBubble = () => {
+  const [text, setText] = useState<string | null>(null);
+  useFrame(() => {
+    const live = myChat.text && performance.now() < myChat.until ? myChat.text : null;
+    if (live !== text) setText(live);
+  });
+  if (!text) return null;
+  return (
+    // just above the head (top of the skull is ~32.5) so it stays inside the mirror's frame
+    <group position={[0, 39, 0]} rotation={[0, Math.PI, 0]}>
+      <ChatBubble text={text} mirrored />
+    </group>
+  );
+};
 
 /** Blocky first-person avatar: arms and legs swing while walking, right hand carries the ball. */
 const Avatar = ({
@@ -159,6 +192,7 @@ const Avatar = ({
 
   return (
     <group ref={root} position={[0, -PLAYER_R, 0]}>
+      <MyChatBubble />
       {/* phone, shown while held: pinned in front of the camera (positioned every frame in root space) */}
       <group ref={phone} visible={false}>
         <group position={[-(2 * PHONE_SCALE) / 14, -(19 * PHONE_SCALE) / 14, 0]}>
@@ -172,9 +206,13 @@ const Avatar = ({
           <meshStandardMaterial color={skin} />
         </mesh>
         {/* Every feature is a single-sided plane facing outward, so nothing renders from inside the head. */}
-        {/* the hat is the exception: it stands above the head, so it is hidden from our own camera (see above) */}
+        {/* The hat, the cigarette and the mini shades are the exceptions — solid geometry standing off
+            the head, above it and in front of it — so they ride the group hidden from our own camera
+            (see above). Mirrors and other players render from their own cameras and still see them. */}
         <group ref={hat}>
           <HatMesh skin={look} />
+          {look.cig && <Cigarette />}
+          {wearsMiniShades(look) && <MiniShades />}
         </group>
 
         {/* eyes + mouth on the front face (-z) */}
@@ -281,6 +319,17 @@ const Player = ({ setLoading }: Props) => {
   const q = useQuality();
   const router = useRouter();
   const get = useThree((s) => s.get);
+  const { fov } = useSettings();
+
+  // Field of view is a player setting on desktop. Phones keep the wide tuned value from Scene.tsx —
+  // tall narrow screens need it, and there is no settings panel on touch.
+  useEffect(() => {
+    if (q.isTouch) return;
+    const cam = get().camera;
+    if (!("fov" in cam) || cam.fov === fov) return;
+    cam.fov = fov;
+    cam.updateProjectionMatrix();
+  }, [fov, get, q.isTouch]);
 
   // ---------- player body ----------
   const [bodyRef, body] = useSphere<Group>(() => ({
@@ -313,8 +362,12 @@ const Player = ({ setLoading }: Props) => {
   const held = useRef(false);
   const followingRemote = useRef(false);
   const netBooted = useRef(false);
-  const thrownAt = useRef(0);
   const scored = useRef(false);
+  // recall runs as claim → fly so the ball is never held before the room confirms it is ours, and so the
+  // trip home streams out over sendBall as a real arc instead of a single teleport packet
+  const recallPhase = useRef<null | "claiming" | "flying">(null);
+  const recallAt = useRef(0);
+  const recallFrom = useRef(new Vector3());
   const lastBallY = useRef(0);
   const navigating = useRef(false);
   const onHit = useRef<(name: string) => void>(null);
@@ -325,7 +378,7 @@ const Player = ({ setLoading }: Props) => {
     linearDamping: 0.05,
     angularDamping: 0.25,
     collisionFilterGroup: GROUP_BALL,
-    collisionFilterMask: GROUP_WORLD,
+    collisionFilterMask: GROUP_WORLD | GROUP_REMOTE, // bounces off the room and off other players
     onCollide: (e) => {
       playBounce(e.contact.impactVelocity);
       onHit.current?.(e.body.name);
@@ -339,6 +392,7 @@ const Player = ({ setLoading }: Props) => {
   const pickUp = useCallback(() => {
     claimBall(); // optimistic — the room refuses if someone else already has it, and setOnLostBall drops it
     held.current = true;
+    recallPhase.current = null; // picking it up by hand beats any recall still in the air
     followingRemote.current = false;
     ball.mass.set(8);
     ball.collisionResponse.set(false);
@@ -411,6 +465,7 @@ const Player = ({ setLoading }: Props) => {
     ]);
     const down = (e: KeyboardEvent) => {
       if (!player.started) return; // the character screen owns the keyboard until you start
+      if (player.typing) return; // chat has the keyboard: every letter is text, not a control
       // while the mouse is captured, keep game keys from reaching the browser (scrolling, find, etc.)
       if (document.pointerLockElement && GAME_KEYS.has(e.code)) e.preventDefault();
       if (e.repeat) return;
@@ -451,8 +506,9 @@ const Player = ({ setLoading }: Props) => {
         cursor.dy += e.movementY;
         return;
       }
-      input.yawDelta -= e.movementX * LOOK;
-      input.pitchDelta -= e.movementY * LOOK;
+      const sens = getSettings().sensitivity;
+      input.yawDelta -= e.movementX * LOOK * sens;
+      input.pitchDelta -= e.movementY * LOOK * sens;
     };
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === "touch") return; // touch look/throw handled below
@@ -552,7 +608,7 @@ const Player = ({ setLoading }: Props) => {
     input.pitchDelta = 0;
 
     // move (velocity on the physics body; keep gravity's y)
-    const frozen = player.deskMode || getViewing() !== null || !player.started;
+    const frozen = player.deskMode || getViewing() !== null || !player.started || player.typing;
     const f = frozen ? 0 : input.forward,
       r = frozen ? 0 : input.right;
     const len = Math.hypot(f, r) || 1;
@@ -636,6 +692,20 @@ const Player = ({ setLoading }: Props) => {
     }
     const holdingPhone = player.held === "phone" && !player.action;
     const holdingCan = player.held !== null && !holdingPhone && !player.action;
+    // The same tree, in button-sized form, for the one mobile context button (see lib/action.ts).
+    // Kept as two primitives rather than an object: this runs every frame.
+    let actKind: ActionKind | null = null;
+    let actLabel = "";
+    if (getViewing()) (actKind = "close"), (actLabel = "close");
+    else if (player.deskMode) (actKind = "desk"), (actLabel = "let go");
+    else if (holdingPhone && near && near.id === "phone-stand") (actKind = "use"), (actLabel = "dock phone");
+    else if (holdingPhone) (actKind = "phone"), (actLabel = "unlock");
+    else if (holdingCan) (actKind = "drink"), (actLabel = "drink");
+    else if (near && !near.hidden) (actKind = "use"), (actLabel = near.short ? near.short() : shortLabel(near.label() ?? ""));
+    // nothing in reach: offer the ball back, but only once the shot has had time to land
+    else if (canRecallBall()) (actKind = "recall"), (actLabel = "get ball");
+    setHudActions(actKind, actLabel, player.hasBall || holdingPhone);
+
     if (player.deskMode || getViewing()) {
       // prompt already set above
     } else if (holdingPhone && near && near.id === "phone-stand") {
@@ -699,14 +769,40 @@ const Player = ({ setLoading }: Props) => {
       bump("phoneThrows");
     }
 
-    // ball
+    // ---------- ball ----------
+    player.hasBall = held.current;
+    player.ballHeldByOther = !ownsBall() && remoteBall.held;
     if (input.recall) {
       input.recall = false;
-      if (!held.current) pickUp();
+      // Claim only — ownership flips when the room answers, and `held` waits for that. Setting it here
+      // optimistically is what used to make the ball pop into the hand and straight back out again.
+      if (!recallPhase.current && canRecallBall()) {
+        claimBall();
+        recallPhase.current = "claiming";
+        recallAt.current = performance.now();
+      }
     }
-    player.hasBall = held.current;
     ballSpot.current.copy(ballPos.current);
     const mineBall = ownsBall();
+
+    if (recallPhase.current === "claiming") {
+      if (mineBall) {
+        // the room handed it over: start the trip home from wherever it was lying
+        recallPhase.current = "flying";
+        recallAt.current = performance.now();
+        recallFrom.current.copy(ballPos.current);
+        followingRemote.current = false;
+        ball.mass.set(0);
+        ball.collisionResponse.set(false);
+        ball.velocity.set(0, 0, 0);
+        ball.angularVelocity.set(0, 0, 0);
+      } else if (performance.now() - recallAt.current > RECALL_CLAIM_MS) {
+        recallPhase.current = null; // someone else's claim landed first
+      }
+    }
+    // losing the ball (or picking it up by hand) mid-flight cancels the recall
+    if (recallPhase.current === "flying" && (!mineBall || held.current)) recallPhase.current = null;
+
     if (!mineBall) {
       // Someone else is simulating the ball. Drive our copy from their broadcast pose and let it
       // coast along the last known velocity between packets, so an 8 Hz stream still reads as a
@@ -726,6 +822,28 @@ const Player = ({ setLoading }: Props) => {
       }
       lastBallY.current = ballPos.current.y;
       scored.current = true; // never score off a ball we are not simulating
+    } else if (recallPhase.current === "flying" && hand.current) {
+      // Arc it home. We already own it, so the frames below stream out over sendBall and everyone else
+      // watches it travel — the old teleport was a single packet with the ball suddenly across the room.
+      const t = Math.min(1, (performance.now() - recallAt.current) / RECALL_FLY_MS);
+      hand.current.getWorldPosition(tmpHand);
+      const ease = t * t * (3 - 2 * t);
+      tmpBall.lerpVectors(recallFrom.current, tmpHand, ease);
+      tmpBall.y += RECALL_LIFT * Math.sin(Math.PI * t);
+      ball.wakeUp();
+      ball.position.set(tmpBall.x, tmpBall.y, tmpBall.z);
+      ball.velocity.set(0, 0, 0);
+      ball.rotation.set(0, yaw.current, 0);
+      lastBallY.current = tmpBall.y;
+      scored.current = true; // a ball flying home must never register as a bucket on its way past the rim
+      if (t >= 1) {
+        recallPhase.current = null;
+        held.current = true;
+        player.hasBall = true;
+        ball.mass.set(8);
+        ball.collisionResponse.set(false);
+        playSfx("throw", { rate: 1.5 });
+      }
     } else if (held.current && hand.current) {
       hand.current.getWorldPosition(tmpHand);
       ball.wakeUp();
@@ -737,7 +855,7 @@ const Player = ({ setLoading }: Props) => {
         input.throwQueued = false;
         const power = input.throwPower;
         held.current = false;
-        thrownAt.current = state.clock.elapsedTime;
+        player.ballThrownAt = performance.now(); // recall stays out of the way until the shot has landed
         scored.current = false;
         throwAnim.current = 1;
         cam.getWorldDirection(tmpDir);
@@ -789,7 +907,13 @@ const Player = ({ setLoading }: Props) => {
         ball.velocity.set(0, 0, 0);
       }
     }
-    if (mineBall) sendBall(ballPos.current, ballVel.current, held.current);
+    // Mid-flight we stream the pose we just animated, not ballPos — that only catches up when the
+    // physics worker reports back, so peers were being sent a stale position for a body we are
+    // moving by hand, and the arc arrived at their end lagging and out of step.
+    if (mineBall) {
+      const flying = recallPhase.current === "flying";
+      sendBall(flying ? tmpBall : ballPos.current, flying ? ZERO : ballVel.current, held.current);
+    }
   });
 
   const ballTex = useTexture("/textures/room/basketball.jpg");

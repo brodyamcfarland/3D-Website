@@ -4,7 +4,7 @@ import { loadStats, trackVisit, useStats } from "../lib/stats";
 import { SiteStats } from "../lib/statsShared";
 
 /**
- * "By the numbers" poster: every stat the site tracks, for everyone ever and for you.
+ * "Room Stats" print: every counter the site keeps, site-wide and yours.
  * Framed print in wall-local space (child of a <Wall>). Redraws its canvas whenever the stats store changes.
  */
 /** tall print: nearly baseboard-to-crown (the wall is 60 high) */
@@ -22,7 +22,12 @@ const ROWS: Row[] = [
   { label: "Unique visitors", site: (s) => s.visitors },
   { label: "Visits", site: c("visits"), mine: "visits" },
   { label: "Characters created", site: (s) => s.characters },
+  { label: "Outfit changes", site: c("outfitChanges"), mine: "outfitChanges" },
+  { label: "Cosmetics unlocked", site: c("unlocks"), mine: "unlocks" },
   { label: "Hall of Famers", site: (s) => s.hallOfFamers },
+
+  { section: "Chat" },
+  { label: "Messages sent", site: c("chats"), mine: "chats" },
 
   { section: "The Button" },
   { label: "Dave yo's pressed", site: (s) => s.easyPresses },
@@ -74,75 +79,88 @@ const touch = (t: CanvasTexture) => {
 
 const fmt = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n.toLocaleString());
 
-const draw = (ctx: CanvasRenderingContext2D, site: SiteStats, mine: Record<string, number>, loaded: boolean) => {
-  // paper
-  ctx.fillStyle = "#121215";
-  ctx.fillRect(0, 0, CW, CH);
-  // subtle border
-  ctx.strokeStyle = "#e8e6e1";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(28, 28, CW - 56, CH - 56);
-  ctx.lineWidth = 2;
-  ctx.strokeRect(42, 42, CW - 84, CH - 84);
+const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif";
+const ACCENT = "#4ec2e2"; // the "you" column, same cyan as the HUD
+const RULE = "#2b2b33";
+const ROW_H = 33;
+const xLabel = 92;
+const xSite = CW - 260;
+const xMine = CW - 92;
 
-  // title block
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
+/** Letter-spaced run of text, left-aligned from x. Returns its width — ctx.letterSpacing isn't
+ *  supported everywhere, and the tracking is what keeps the headings from reading as shouting. */
+const tracked = (ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number) => {
+  let cx = x;
+  for (const ch of text) {
+    ctx.fillText(ch, cx, y);
+    cx += ctx.measureText(ch).width + px;
+  }
+  return cx - px - x;
+};
+
+const draw = (ctx: CanvasRenderingContext2D, site: SiteStats, mine: Record<string, number>, loaded: boolean) => {
+  const bg = ctx.createLinearGradient(0, 0, 0, CH);
+  bg.addColorStop(0, "#15151a");
+  bg.addColorStop(1, "#0c0c0f");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, CW, CH);
+  ctx.strokeStyle = RULE;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(36, 36, CW - 72, CH - 72);
+
   ctx.textBaseline = "alphabetic";
-  ctx.font = "900 92px Impact, 'Arial Black', Arial, sans-serif";
-  ctx.fillText("BY THE NUMBERS", CW / 2, 140);
-  ctx.font = "600 30px Georgia, 'Times New Roman', serif";
-  ctx.fillStyle = "#b9b5ad";
-  ctx.fillText(loaded ? "everything that has ever happened in this room" : "counting… (stats load when online)", CW / 2, 186);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 74px ${SANS}`;
+  tracked(ctx, "ROOM STATS", xLabel, 150, 7);
+  ctx.fillStyle = "#ff5a5f";
+  ctx.fillRect(xLabel, 174, 128, 5);
 
   // column headings
-  const xLabel = 90;
-  const xSite = CW - 250;
-  const xMine = CW - 90;
-  ctx.font = "700 24px Arial, sans-serif";
-  ctx.fillStyle = "#b9b5ad";
+  ctx.font = `700 20px ${SANS}`;
   ctx.textAlign = "right";
-  ctx.fillText("EVERYONE", xSite, 236);
-  ctx.fillStyle = "#4ec2e2";
-  ctx.fillText("YOU", xMine, 236);
-  ctx.fillStyle = "#e8e6e1";
-  ctx.fillRect(xLabel, 248, CW - xLabel - 90, 3);
+  ctx.fillStyle = "#7d7d88";
+  ctx.fillText("ALL", xSite, 172);
+  ctx.fillStyle = loaded ? ACCENT : "#3d5c66"; // dim until the first load lands
+  ctx.fillText("YOU", xMine, 172);
+  ctx.fillStyle = RULE;
+  ctx.fillRect(xLabel, 202, CW - xLabel - 92, 2);
 
-  let y = 292;
+  let y = 258;
+  let band = 0;
   for (const row of ROWS) {
     if ("section" in row) {
-      y += 14;
+      y += 24;
       ctx.textAlign = "left";
-      ctx.fillStyle = "#ff5a5f";
-      ctx.font = "900 26px Arial, sans-serif";
-      ctx.fillText(row.section.toUpperCase(), xLabel, y);
-      ctx.fillStyle = "#33333a";
-      ctx.fillRect(xLabel, y + 10, CW - xLabel - 90, 2);
-      y += 44;
+      ctx.font = `900 20px ${SANS}`;
+      ctx.fillStyle = "#6c6c78";
+      const w = tracked(ctx, row.section.toUpperCase(), xLabel, y, 4);
+      // hairline running from the heading out to the margin
+      ctx.fillStyle = "#26262e";
+      ctx.fillRect(xLabel + w + 18, y - 7, CW - 92 - (xLabel + w + 18), 2);
+      y += 36;
+      band = 0;
       continue;
     }
+    // faint banding instead of dotted leaders — the eye tracks the row without the clutter
+    if (band++ % 2 === 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.022)";
+      ctx.fillRect(xLabel - 18, y - 23, CW - xLabel - 92 + 36, ROW_H);
+    }
     ctx.textAlign = "left";
-    ctx.fillStyle = "#f2f0eb";
-    ctx.font = "500 30px Georgia, 'Times New Roman', serif";
+    ctx.fillStyle = "#d6d6dd";
+    ctx.font = `400 27px ${SANS}`;
     ctx.fillText(row.label, xLabel, y);
-    // dotted leader
-    const lw = ctx.measureText(row.label).width;
-    ctx.fillStyle = "#4a4a52";
-    for (let x = xLabel + lw + 16; x < xSite - 150; x += 12) ctx.fillRect(x, y - 4, 3, 3);
     ctx.textAlign = "right";
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 34px Arial, sans-serif";
+    ctx.font = `700 29px ${SANS}`;
     ctx.fillText(fmt(row.site(site)), xSite, y);
-    ctx.fillStyle = "#4ec2e2";
-    ctx.font = "700 26px Arial, sans-serif";
-    ctx.fillText(row.mine ? fmt(mine[row.mine] ?? 0) : "–", xMine, y);
-    y += 38;
+    const m = row.mine ? mine[row.mine] ?? 0 : null;
+    ctx.font = `700 25px ${SANS}`;
+    ctx.fillStyle = m ? ACCENT : "#3a3a44"; // a zero stays quiet
+    ctx.fillText(m === null ? "·" : fmt(m), xMine, y);
+    y += ROW_H;
   }
-
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#8f8b84";
-  ctx.font = "italic 22px Georgia, 'Times New Roman', serif";
-  ctx.fillText("updated live · you count too", CW / 2, CH - 68);
 };
 
 const StatsPoster = ({ x, y = 0.5 }: { x: number; y?: number }) => {

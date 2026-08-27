@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { getClientId } from "./clientId";
+import { bump } from "./stats";
 import { updateHofLook } from "./hof";
 import { DEFAULT_SKIN, PlayerProfile, validSkin } from "./profileShared";
 import { resetQuests } from "./quests";
+import { loadUnlocks, resetUnlocks } from "./unlocks";
 
 /** Client-side profile store (house pattern: module state + listeners + useSyncExternalStore).
  *  status: "loading" until we know whether this device has a character;
@@ -59,6 +61,7 @@ export const loadProfile = async () => {
       profile = data.profile;
       writeCache(data.profile);
       status = "ready";
+      void loadUnlocks(); // earned cosmetics, so the wardrobe knows what to offer
     } else {
       // The server is the source of truth: no character there (never made one, DB wiped, or an
       // admin removed it) → this device starts over, even if it has a cached copy. Quest progress
@@ -66,6 +69,7 @@ export const loadProfile = async () => {
       profile = null;
       clearCache();
       resetQuests();
+      resetUnlocks();
       status = "new"; // builder screen
     }
   } catch {
@@ -78,6 +82,7 @@ export const loadProfile = async () => {
 /** Create or update this device's character. Returns an error message, or null on success. */
 export const saveProfile = async (name: string, skin: PlayerProfile["skin"]): Promise<string | null> => {
   const local: PlayerProfile = { name, skin, createdAt: profile?.createdAt ?? Date.now() };
+  const edit = !!profile; // the first save is a new character, which the server counts itself
   try {
     const res = await fetch("/api/profile", {
       method: "POST",
@@ -86,6 +91,13 @@ export const saveProfile = async (name: string, skin: PlayerProfile["skin"]): Pr
     });
     if (res.status === 400) return "that name won't work — try another";
     if (res.status === 429) return "too many new characters from this network — try later";
+    // Locked cosmetics the server says this device hasn't earned. Must be handled before the
+    // catch-all below, or it lands in the offline branch: the fit looks saved, is kept locally, and
+    // silently reverts on the next load.
+    if (res.status === 403) {
+      const { locked } = (await res.json().catch(() => ({}))) as { locked?: string[] };
+      return locked?.length ? `not unlocked yet: ${locked.join(", ")}` : "that outfit isn't unlocked on this device yet";
+    }
     if (!res.ok) throw new Error(String(res.status));
     const data = (await res.json()) as { profile: PlayerProfile };
     profile = data.profile;
@@ -97,6 +109,7 @@ export const saveProfile = async (name: string, skin: PlayerProfile["skin"]): Pr
   // Everywhere else in the room that draws THIS device's character reads a cache keyed by
   // clientId, and those caches would still be holding the old outfit. Refresh them here so a
   // wardrobe change shows up at once on the whiteboard artist popups and the closet trophy.
+  if (edit) bump("outfitChanges");
   const id = getClientId();
   known.set(id, { name: profile.name, skin: profile.skin });
   updateHofLook(id, profile.name, profile.skin);

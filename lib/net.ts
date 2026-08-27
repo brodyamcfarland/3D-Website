@@ -4,6 +4,10 @@ import { getClientId } from "./clientId";
 import { getProfile } from "./profile";
 import type { AvatarSkin } from "./profileShared";
 import {
+  CHAT_BURST,
+  CHAT_MS,
+  CHAT_REFILL_MS,
+  cleanChat,
   F_BALL,
   F_CROUCH,
   F_MOVING,
@@ -17,6 +21,7 @@ import {
   type ServerMsg,
   type Vec3,
 } from "./netShared";
+import { bump } from "./stats";
 
 /**
  * Multiplayer client. Always on: it dials the room below on every visit. If that room is
@@ -102,6 +107,8 @@ export interface Peer {
   from: { p: Vector3; y: number; t: number };
   to: { p: Vector3; y: number; t: number };
   flags: number;
+  /** current chat bubble; `until` is a performance.now() deadline, expired by the renderer */
+  chat?: { text: string; until: number; at: number };
 }
 
 /** Render peers this far in the past so there is always a packet on both sides to lerp between.
@@ -129,6 +136,20 @@ const EMPTY: Peer[] = [];
 export const usePeers = () => useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
 
 export const peerList = () => snapshot;
+
+/** Dev diagnostics: why am I not seeing anyone? Read by the dev-only HUD badge. */
+export const netStatus = () => ({
+  url: ROOM_URL,
+  connecting,
+  open: !!transport,
+  joined,
+  me: myIndex,
+  peers: peers.size,
+  /** ms until the next reconnect attempt (the socket backs off after a failure) */
+  retryIn: Math.max(0, Math.round(retryAt - performance.now())),
+  /** ms of no input; past IDLE_MS the client hangs up until you move again */
+  idleFor: lastActivity ? Math.round(performance.now() - lastActivity) : 0,
+});
 
 // ---------- ball ----------
 /** null = nobody has claimed it; otherwise the peer index that owns the simulation. */
@@ -159,6 +180,66 @@ export const sendBall = (p: Vector3, v: Vector3, held: boolean) => {
   if (peers.size === 0) return; // nobody to relay it to
   if (!throttle(ballClock)) return;
   send({ t: "b", p: packVec(p.x, p.y, p.z), v: packVec(v.x, v.y, v.z), h: held ? 1 : 0 });
+};
+
+// ---------- chat ----------
+/** Your own last line. The relay doesn't echo it back, but your avatar still needs one so the bubble
+ *  shows up in the closet mirrors — which render from their own camera. Set even when alone. */
+export const myChat = { text: "", until: 0, at: 0 };
+
+/** Mirrors the server's token bucket so an honest client never has a line silently swallowed. */
+const bucket = { tokens: CHAT_BURST, t: 0 };
+
+/** How long until another message may be sent, in ms (0 = right now). Drives the composer's UI. */
+export const chatCooldown = () => {
+  const now = performance.now();
+  const tokens = Math.min(CHAT_BURST, bucket.tokens + Math.floor((now - bucket.t) / CHAT_REFILL_MS));
+  return tokens >= 1 ? 0 : CHAT_REFILL_MS - ((now - bucket.t) % CHAT_REFILL_MS);
+};
+
+/**
+ * Say something. Returns false if it was rejected locally (empty, or still on cooldown).
+ *
+ * Deliberately not throttled through `throttle()` — that clock is for the movement stream. It does
+ * reconnect first, because a visitor who has been reading for IDLE_MS has already been hung up on.
+ */
+export const sendChat = (raw: string): string | null => {
+  if (!netEnabled()) return null;
+  const text = cleanChat(raw);
+  if (!text) return null;
+
+  const now = performance.now();
+  const gained = Math.floor((now - bucket.t) / CHAT_REFILL_MS);
+  if (gained > 0) {
+    bucket.tokens = Math.min(CHAT_BURST, bucket.tokens + gained);
+    bucket.t = now;
+  }
+  if (bucket.tokens < 1) return null;
+
+  // your own bubble goes up regardless of whether anyone is listening
+  myChat.text = text;
+  myChat.at = now;
+  myChat.until = now + CHAT_MS;
+
+  lastActivity = now; // typing is activity: don't let the idle timer hang up mid-conversation
+  if (!transport) {
+    retryAt = 0;
+    connect();
+    return null; // the socket won't be open yet; the line is dropped rather than queued
+  }
+  bump("chats"); // counted once the line is really said — the dropped-while-connecting case above isn't
+  // Alone in the room there is nobody to hear it, and a packet nobody receives is pure cost.
+  if (!joined || peers.size === 0) return text;
+
+  bucket.tokens--;
+  send({ t: "m", m: text });
+  return text;
+};
+
+/** Tell the room about an outfit change; the join packet's skin is otherwise the only one peers see. */
+export const sendSkin = (skin: AvatarSkin) => {
+  if (!transport || !joined || peers.size === 0) return;
+  send({ t: "s", s: skin });
 };
 
 // ---------- connection ----------
@@ -232,6 +313,21 @@ const onMessage = (m: ServerMsg) => {
       ballOwner = m.i;
       if (m.i === null) remoteBall.valid = false;
       if (lost) onLostBall?.();
+      return;
+    }
+    case "m": {
+      const peer = peers.get(m.i);
+      if (!peer) return;
+      const now = performance.now();
+      peer.chat = { text: m.m, until: now + CHAT_MS, at: now };
+      emit(); // movement deliberately doesn't emit, so a bubble would never render without this
+      return;
+    }
+    case "s": {
+      const peer = peers.get(m.i);
+      if (!peer) return;
+      peer.skin = m.s;
+      emit();
       return;
     }
     case "x": {

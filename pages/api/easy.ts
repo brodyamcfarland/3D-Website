@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { adminDenied, getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
 import { CLIENT_ID_RE } from "../../lib/profileShared";
 
 const COUNT = "easy:count"; // total presses ever
@@ -37,10 +37,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === "DELETE") {
-      const key = process.env.WHITEBOARD_ADMIN_KEY;
-      const given = req.headers["x-wb-admin"];
-      if (!key) return res.status(404).json({ error: "not found" });
-      if (typeof given !== "string" || given !== key) return res.status(401).json({ error: "unauthorized" });
+      const denied = adminDenied(req);
+      if (denied) return res.status(denied).json({ error: denied === 404 ? "not found" : "unauthorized" });
       await db.del(COUNT);
       await db.del(WHO);
       return res.status(200).json({ ok: true });

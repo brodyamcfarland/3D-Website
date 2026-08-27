@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { adminDenied, getIp, getRedis, KEY, overDailyBudget, overLimit } from "../../lib/apiKv";
 import { CLIENT_ID_RE, HofEntry, PlayerProfile } from "../../lib/profileShared";
 
 const HOF = KEY.hof;
@@ -52,10 +52,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === "DELETE") {
-      const key = process.env.WHITEBOARD_ADMIN_KEY;
-      const given = req.headers["x-wb-admin"];
-      if (!key) return res.status(404).json({ error: "not found" });
-      if (typeof given !== "string" || given !== key) return res.status(401).json({ error: "unauthorized" });
+      const denied = adminDenied(req);
+      if (denied) return res.status(denied).json({ error: denied === 404 ? "not found" : "unauthorized" });
       const clientId = req.query.clientId;
       if (typeof clientId === "string" && CLIENT_ID_RE.test(clientId)) await db.hdel(HOF, clientId);
       else await db.del(HOF);

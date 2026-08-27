@@ -1,6 +1,10 @@
 /// <reference types="@cloudflare/workers-types" />
-import { cleanName, validSkin } from "../../lib/profileShared";
+import { cleanName, DEFAULT_SKIN, validSkin } from "../../lib/profileShared";
 import {
+  CHAT_BURST,
+  CHAT_MAX_PER_MIN,
+  CHAT_REFILL_MS,
+  cleanChat,
   isVec3,
   MAX_PACKET_HZ,
   ROOM_CAP,
@@ -36,6 +40,9 @@ const BUDGET_FLUSH = 500;
 const MAX_MSG_BYTES = 2048;
 
 interface Attachment extends PeerInfo {
+  /** device clientId. Server-side only — it dedupes a visitor's second tab and is never relayed
+   *  (see PeerInfo); a socket attachment is not visible to any client. */
+  id: string;
   /** last time we heard from this socket (ms epoch) */
   seen: number;
 }
@@ -46,8 +53,13 @@ export class Room implements DurableObject {
   private sinceFlush = 0;
   /** in-memory only; a hibernation eviction resets it, which is harmless (see claimBall) */
   private ballOwner: number | null = null;
+  /** whether the owner reports the ball in hand. Only a held ball can refuse someone else's claim. */
+  private ballHeld = false;
   /** ws → {count, windowStart} flood tracking. Rebuilt lazily after an eviction. */
   private rates = new WeakMap<WebSocket, { n: number; t: number }>();
+  /** ws → chat token bucket + per-minute count + last text. In memory only, like `rates`: costs no
+   *  storage write, and a hibernation eviction resetting it is harmless (an evicted room was idle). */
+  private chats = new WeakMap<WebSocket, { tokens: number; t: number; min: number; minAt: number; last: string }>();
 
   constructor(
     private ctx: DurableObjectState,
@@ -160,17 +172,22 @@ export class Room implements DurableObject {
     if (msg.t === "j") {
       if (me) return; // already joined
       const name = cleanName(msg.n);
-      if (!name || typeof msg.id !== "string" || !validSkin(msg.s)) return this.kick(ws, "bad");
+      if (!name || typeof msg.id !== "string") return this.kick(ws, "bad");
+      // The site and this worker deploy separately but share profileShared.ts, so a browser can be
+      // running cosmetics this relay has never heard of. Falling back to the default outfit keeps
+      // them in the room; kicking meant a wardrobe change could silently make you invisible to
+      // everyone until the relay caught up.
+      const skin = validSkin(msg.s) ? msg.s : DEFAULT_SKIN;
 
       const existing = this.peers();
       // same device in two tabs: drop the older socket rather than showing a twin
       for (const p of existing) if (p.a.id === msg.id) this.kick(p.ws, "bad");
 
       const i = existing.reduce((max, p) => Math.max(max, p.a.i), 0) + 1;
-      const peer: PeerInfo = { i, id: msg.id, n: name, s: msg.s };
-      ws.serializeAttachment({ ...peer, seen: now } satisfies Attachment);
+      const peer: PeerInfo = { i, n: name, s: skin };
+      ws.serializeAttachment({ ...peer, id: msg.id, seen: now } satisfies Attachment);
 
-      this.send(ws, { t: "w", you: i, peers: existing.map((p) => ({ i: p.a.i, id: p.a.id, n: p.a.n, s: p.a.s })), owner: this.ballOwner });
+      this.send(ws, { t: "w", you: i, peers: existing.map((p) => ({ i: p.a.i, n: p.a.n, s: p.a.s })), owner: this.ballOwner });
       this.broadcast({ t: "j", peer }, ws);
       return;
     }
@@ -188,11 +205,26 @@ export class Room implements DurableObject {
         // only the owner may move the ball; everyone else's ball packets are ignored outright
         if (this.ballOwner !== me.i) return;
         if (!isVec3(msg.p) || !isVec3(msg.v)) return;
+        this.ballHeld = !!msg.h;
         this.broadcast({ t: "b", p: msg.p, v: msg.v, h: msg.h ? 1 : 0 }, ws);
         return;
       }
       case "c": {
-        this.claimBall(me.i);
+        this.claimBall(me.i, ws);
+        return;
+      }
+      case "m": {
+        const text = cleanChat(msg.m);
+        if (!text) return;
+        if (!this.chatAllowed(ws, text, now)) return;
+        this.broadcast({ t: "m", i: me.i, m: text }, ws);
+        return;
+      }
+      case "s": {
+        // outfit change mid-session; the join packet's skin is otherwise the only one peers ever see
+        if (!validSkin(msg.s)) return; // an unknown outfit is ignored rather than kicked
+        ws.serializeAttachment({ ...me, s: msg.s } satisfies Attachment);
+        this.broadcast({ t: "s", i: me.i, s: msg.s }, ws);
         return;
       }
       case "k":
@@ -202,15 +234,59 @@ export class Room implements DurableObject {
     }
   }
 
-  /** Ball ownership. Uncontested claims win; a claim while someone else owns it is refused, so
-   *  two people grabbing at the same instant resolve to whoever's packet landed first.
-   *  After a hibernation eviction ballOwner is null — nobody is holding a ball in a room that
-   *  was idle long enough to be evicted, so the next claim simply wins. */
-  private claimBall(i: number) {
+  /**
+   * Ball ownership.
+   *
+   * Owning the ball means "simulating it", which is not the same as holding it — someone who throws
+   * it and walks off still owns the arc. So a claim only loses to an owner who is *actually holding*
+   * it; a loose ball transfers to whoever asks, which is what lets anyone call it back.
+   *
+   * A refusal is answered, never ignored. The client claims optimistically, so silence left it
+   * simulating a ball the room had given to someone else — the two then drifted apart permanently
+   * and neither could see the other's version.
+   *
+   * After a hibernation eviction ballOwner is null — nobody is holding a ball in a room that was
+   * idle long enough to be evicted, so the next claim simply wins.
+   */
+  private claimBall(i: number, ws: WebSocket) {
     if (this.ballOwner === i) return;
-    if (this.ballOwner !== null && this.peers().some((p) => p.a.i === this.ballOwner)) return;
+    const ownerHere = this.ballOwner !== null && this.peers().some((p) => p.a.i === this.ballOwner);
+    if (ownerHere && this.ballHeld) return this.send(ws, { t: "bo", i: this.ballOwner });
     this.ballOwner = i;
+    this.ballHeld = false; // the new owner tells us on their next ball packet
     this.broadcast({ t: "bo", i });
+  }
+
+  /**
+   * Chat spam control. Real conversation is bursty — a few lines in a row, then a pause — so this is a
+   * token bucket rather than a flat cooldown. Over-rate messages are dropped silently (a fast typer is
+   * not an attacker, and kicking them mid-sentence would be worse than swallowing a line); only the
+   * per-minute ceiling, which no human reaches, drops the socket.
+   */
+  private chatAllowed(ws: WebSocket, text: string, now: number) {
+    const c = this.chats.get(ws) ?? { tokens: CHAT_BURST, t: now, min: 0, minAt: now, last: "" };
+    // refill
+    const gained = Math.floor((now - c.t) / CHAT_REFILL_MS);
+    if (gained > 0) {
+      c.tokens = Math.min(CHAT_BURST, c.tokens + gained);
+      c.t = now;
+    }
+    // rolling minute ceiling
+    if (now - c.minAt >= 60_000) {
+      c.min = 0;
+      c.minAt = now;
+    }
+    c.min++;
+    this.chats.set(ws, c);
+    if (c.min > CHAT_MAX_PER_MIN) {
+      this.kick(ws, "flood");
+      return false;
+    }
+    if (text === c.last) return false; // same line twice in a row is spam, not conversation
+    if (c.tokens < 1) return false;
+    c.tokens--;
+    c.last = text;
+    return true;
   }
 
   private touch(ws: WebSocket, a: Attachment, now: number) {
@@ -245,6 +321,7 @@ export class Room implements DurableObject {
       // owner left mid-flight: release it so the next person can pick it up, and let every
       // client put the ball back on the side table
       this.ballOwner = null;
+      this.ballHeld = false;
       this.broadcast({ t: "bo", i: null }, ws);
     }
   }

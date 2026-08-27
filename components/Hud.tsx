@@ -28,6 +28,8 @@ import {
   TbLock,
   TbMail,
   TbMapPin,
+  TbMessage,
+  TbAdjustmentsHorizontal,
   TbMoon,
   TbMouse,
   TbBulb,
@@ -49,12 +51,16 @@ import { chargeLevel, input, playerPos, playerView } from "../lib/input";
 import { contacts, EMAIL_HREF, navLinks, PORTFOLIO_URL, profile, projects } from "../lib/portfolio";
 import { player, setViewing, useViewing } from "../lib/player";
 import { useInducted } from "../lib/hof";
-import { loadProfile, useEditingCharacter, useProfile, useProfileStatus } from "../lib/profile";
+import { netEnabled, netStatus } from "../lib/net";
+import { loadProfile, openCharacterEditor, useEditingCharacter, useProfile, useProfileStatus } from "../lib/profile";
 import { useQuality } from "../lib/quality";
+import { clearEarned, useJustEarned } from "../lib/unlocks";
 import { availableIn, type QuestId, resetQuests, useQuests } from "../lib/quests";
 import AvatarFace from "./AvatarFace";
 import CharacterGate from "./CharacterGate";
+import ChatComposer, { requestChat } from "./ChatComposer";
 import PhonePanel from "./PhonePanel";
+import SettingsPanel from "./SettingsPanel";
 import TouchControls from "./TouchControls";
 import WhiteboardPanel from "./WhiteboardPanel";
 
@@ -80,6 +86,35 @@ const PowerBar = () => {
   return (
     <div className="pointer-events-none absolute left-1/2 top-[56%] z-10 h-2 w-44 -translate-x-1/2 overflow-hidden rounded-full border border-white/30 bg-black/70">
       <div className="h-full bg-gradient-to-r from-[#4ec2e2] to-[#ff8a3d]" style={{ width: `${Math.round(level * 100)}%` }} />
+    </div>
+  );
+};
+
+/**
+ * Dev-only multiplayer readout. Presence has a lot of deliberate silent failure modes — the client
+ * hangs up after IDLE_MS of no input and only redials when you move, a hidden/occluded window tears
+ * the socket down outright, and the room refuses a duplicate clientId — all of which look identical
+ * from the outside ("nobody is here"). This says which one you're in.
+ */
+const NetBadge = () => {
+  const [s, setS] = useState(() => netStatus());
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+    const t = setInterval(() => setS(netStatus()), 500);
+    return () => clearInterval(t);
+  }, []);
+  if (process.env.NODE_ENV !== "development" || !netEnabled()) return null;
+  const state = s.joined ? "joined" : s.open ? "opening" : s.connecting ? "dialing" : "offline";
+  const ok = s.joined && s.peers > 0;
+  return (
+    <div
+      className={`pointer-events-none absolute bottom-2 left-2 z-30 rounded-lg border px-2 py-1 font-mono text-[10px] leading-tight backdrop-blur-md ${
+        ok ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200" : "border-amber-400/40 bg-amber-400/10 text-amber-200"
+      }`}
+    >
+      net {state} · peers {s.peers} · me {s.me ?? "—"}
+      {s.retryIn > 0 && <> · retry {Math.ceil(s.retryIn / 1000)}s</>}
+      {!s.open && s.idleFor > 0 && <> · idle {Math.round(s.idleFor / 1000)}s</>}
     </div>
   );
 };
@@ -152,7 +187,7 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
         <ul className="space-y-1 border-t border-white/10 px-2 py-1.5">
           {todo.map((q) => {
             const Icon = QUEST_ICONS[q.id];
-            const unlocked = availableIn(quests, q.id); // current ordered quest + the always-available ones
+            const unlocked = availableIn(quests, q.id); // everything except the finale quests, which wait on the rest
             if (q.id === current?.id)
               return (
                 <li key={q.id} className="rounded-xl bg-[#4ec2e2]/10 p-2 ring-1 ring-[#4ec2e2]/40">
@@ -171,7 +206,7 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
                   <Icon size={13} />
                 </span>
                 <span>{q.title}</span>
-                {/* gated: the quests ahead of this one haven't been done yet */}
+                {/* gated: a finale quest — the rest of the list has to be done first */}
                 {!unlocked && <TbLock size={12} className="ml-auto shrink-0 text-gray-400" aria-label="locked" />}
               </li>
             );
@@ -366,7 +401,8 @@ const Controls = () => {
           <Hint icon={TbMouse} keys={["mouse"]} label="look" />
           <Hint icon={TbHandClick} keys={["hold click"]} label="shoot / throw" />
           <Hint icon={TbHandFinger} keys={["E"]} label="use" />
-          <Hint icon={TbRefresh} keys={["R"]} label="recall ball" />
+          <Hint icon={TbRefresh} keys={["R"]} label="call the ball back" />
+          <Hint icon={TbMessage} keys={["enter"]} label="chat" />
           <Hint icon={TbRun} keys={["shift"]} label="sprint" />
           <Hint icon={TbArrowDown} keys={["C"]} label="crouch" />
           <Hint icon={TbMaximize} keys={["F"]} label="fullscreen (locks Ctrl/Alt combos)" />
@@ -528,8 +564,10 @@ const Hud = ({ loading }: Props) => {
   const viewing = useViewing();
   const [uiOn, toggleUi] = useToggle("hud", true);
   const [about, setAbout] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const me = useProfile();
   const inducted = useInducted();
+  const earned = useJustEarned();
   const [showInducted, setShowInducted] = useState(false);
   useEffect(() => {
     if (!inducted) return;
@@ -602,6 +640,24 @@ const Hud = ({ loading }: Props) => {
           >
             <TbInfoCircle size={16} />
           </button>
+          {!isTouch && (
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
+              title="Settings"
+            >
+              <TbAdjustmentsHorizontal size={16} />
+            </button>
+          )}
+          {netEnabled() && (
+            <button
+              onClick={requestChat}
+              className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
+              title="Chat (Enter)"
+            >
+              <TbMessage size={16} />
+            </button>
+          )}
           <button
             onClick={toggleUi}
             className="flex items-center rounded-xl px-2 py-1.5 text-gray-200 transition hover:bg-white/10 sm:px-2.5"
@@ -630,8 +686,27 @@ const Hud = ({ loading }: Props) => {
       {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}
       {viewing === "phone" && <PhonePanel onClose={() => setViewing(null)} />}
       {about && <AboutPanel onClose={() => setAbout(false)} />}
+      {settingsOpen && !isTouch && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
 
       {gateOpen && <CharacterGate />}
+
+      {/* top 3 on either board → the champion gear appears in the wardrobe */}
+      {earned && (
+        <button
+          onClick={() => {
+            clearEarned();
+            openCharacterEditor();
+          }}
+          className="pointer-events-auto absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded-2xl border border-[#d4af37]/60 bg-black/80 px-6 py-3 text-center backdrop-blur-md transition hover:bg-black/90"
+        >
+          <p className="text-lg font-bold tracking-wide text-[#d4af37]">
+            {earned === "weenie" ? "Weeny Jump Top 3 !" : earned === "jersey" ? "Shooters Top 3 !" : earned === "shades" ? "Hall of Fame !" : "Dave Yo !"}
+          </p>
+          <p className="text-xs text-gray-300">
+            {earned === "weenie" ? "The weenie hat" : earned === "jersey" ? "The WEENIE 69 jersey" : earned === "shades" ? "The shades" : "The cigarette"} is in your wardrobe — tap to put it on
+          </p>
+        </button>
+      )}
 
       {/* every quest done → enshrined */}
       {showInducted && (
@@ -651,6 +726,10 @@ const Hud = ({ loading }: Props) => {
       <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/70 mix-blend-difference" />
 
       <PowerBar />
+
+      {!gateOpen && <ChatComposer />}
+
+      <NetBadge />
 
       {isTouch ? <TouchControls /> : uiOn && <Controls />}
 

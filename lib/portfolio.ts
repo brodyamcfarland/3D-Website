@@ -106,7 +106,7 @@ export const EMAIL_HREF = `mailto:${profile.email}?subject=${encodeURIComponent(
 
 /** Every cannon body name the ball can hit → where it goes. */
 export const targets: Record<string, string> = {
-  phone: EMAIL_HREF,
+  // the phone is deliberately NOT here — it's a pick-up-and-use prop, not a mailto trigger
   // the door is deliberately NOT here — leaving is E-at-the-door (Door.tsx), not a ball throw
   ...Object.fromEntries(contacts.map((c) => [c.id, c.href])),
 };

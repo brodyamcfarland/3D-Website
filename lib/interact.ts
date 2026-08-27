@@ -12,6 +12,8 @@ export interface Interactable {
   radius: number;
   /** prompt verb + object, e.g. "open the fridge"; null hides the prompt (e.g. while busy) */
   label: () => string | null;
+  /** button-sized override for the mobile context button; defaults to shortLabel(label()) */
+  short?: () => string;
   onUse: () => void;
   /** where the floating prompt should sit (world); defaults to position + promptHeight */
   anchor?: () => Vector3;

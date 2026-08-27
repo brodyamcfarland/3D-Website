@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { getClientId } from "./clientId";
+import { checkRank } from "./unlocks";
 
 /** Leaderboard store (server ZSETs; see pages/api/scores.ts): basketball points and Weeny Jump bests.
  *  Both boards render side by side onto a canvas texture shown on the room's TV (Room.tsx). */
@@ -167,8 +168,9 @@ export const recordBasket = () => {
   })
     .then(async (res) => {
       if (!res.ok) return;
-      const data = (await res.json()) as { points: number };
+      const data = (await res.json()) as { points: number; rank?: number | null };
       myPoints = data.points;
+      checkRank("hoops", data.rank); // top 3 all-time on the hoops board earns the jersey
       lastLoad = 0;
       emit();
       void loadLeaderboard();
@@ -190,8 +192,9 @@ export const recordWeenyScore = (score: number) => {
   })
     .then(async (res) => {
       if (!res.ok) return;
-      const data = (await res.json()) as { best: number };
+      const data = (await res.json()) as { best: number; rank?: number | null };
       myWeenyBest = data.best;
+      checkRank("weeny", data.rank); // top 3 all-time on the Weeny board earns the hat
       lastLoad = 0;
       emit();
       void loadLeaderboard();

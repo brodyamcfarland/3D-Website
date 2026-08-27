@@ -14,7 +14,7 @@ import { boardTexture, getStrokes, loadBoard, setBoardQuests, pickColor, setHigh
 import { timeAgo } from "../lib/timeAgo";
 import { playerPos } from "../lib/input";
 import { AvatarFigure, NamePlate } from "./avatarPieces";
-import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds, Stroke } from "../lib/whiteboardShared";
+import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds } from "../lib/whiteboardShared";
 import { DOOR_X, HALF, WALL_H } from "./Room";
 
 /**
@@ -643,14 +643,33 @@ const rayCentre = new Vector2(0, 0);
 /** Every unique artist gets ONE avatar, floating beside their latest stroke. Walk up to the
  *  board and the few closest to your crosshair fade in (name + when they drew), the very
  *  nearest one a touch bigger with their stroke glowing. Springs smooth all comings/goings. */
-const MAX_SHOWN = 4; // artists visible at once — nearest to the crosshair win
+const MAX_SHOWN = 4; // artists visible at once when browsing between drawings
+/** Within this many board pixels of someone's ink counts as looking *at* them, not near them, and
+ *  collapses the display to that one artist. The board is 1024×600, and the boxes already include
+ *  the stroke's own thickness, so this is a small halo around the line rather than a wide catchment. */
+const DIRECT_R = 14;
 const artistTarget = new Vector3();
+/** minX, minY, maxX, maxY of one stroke, in board-canvas coords. */
+type Box = [number, number, number, number];
+
 interface ArtistAnchor {
-  x: number; // board-canvas coords of the latest stroke's top-centre
+  x: number; // board-canvas coords of the top-centre of EVERYTHING they've drawn
   y: number;
+  /** their most recent stroke, for the "when they drew" line */
   at?: number;
-  strokeId: string;
+  /** every stroke of theirs still on the board — aiming at any one lights up all of them */
+  strokeIds: Set<string>;
+  /** one box per stroke, so proximity measures against the nearest thing they actually drew
+   *  rather than against the anchor, which for someone who drew in two corners sits between them */
+  boxes: Box[];
 }
+
+/** Squared distance from a point to a box; 0 when inside it. */
+const boxDist2 = (b: Box, x: number, y: number) => {
+  const dx = Math.max(b[0] - x, 0, x - b[2]);
+  const dy = Math.max(b[1] - y, 0, y - b[3]);
+  return dx * dx + dy * dy;
+};
 const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
   const [mounted, setMounted] = useState<{ id: string; at?: number }[]>([]);
   const [, setTick] = useState(0);
@@ -661,7 +680,7 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
   const anchors = useRef(new Map<string, ArtistAnchor>()); // clientId → where their avatar lives
   const anim = useRef(new Map<string, { scale: number; target: number; rank: number }>());
   const groups = useRef(new Map<string, Group>());
-  const shownKey = useRef("");
+  const mountsDirty = useRef(true); // set whenever the visible artist set (or a timestamp) changes
   const lastPick = useRef(0);
   const lastSeen = useRef(0);
   const highlighted = useRef<string | null>(null);
@@ -670,26 +689,40 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
     const rebuild = () => {
       const all = getStrokes();
       const erased = mostlyErasedIds(all); // ghost strokes (>50% erased) aren't attributable anymore
-      const latest = new Map<string, Stroke>();
+      // Everything an artist has on the board, not just their most recent stroke: aiming at any part
+      // of their work should light up the whole of it.
+      const acc = new Map<string, { minX: number; minY: number; maxX: number; at: number; a: ArtistAnchor }>();
       for (const s of all) {
         if (s.color === ERASER || erased.has(s.id)) continue;
-        const cur = latest.get(s.clientId);
-        // strokes come in render order, so >= keeps the newest on timestamp ties / missing timestamps
-        if (!cur || (s.at ?? 0) >= (cur.at ?? 0)) latest.set(s.clientId, s);
+        let e = acc.get(s.clientId);
+        if (!e) {
+          e = { minX: Infinity, minY: Infinity, maxX: -Infinity, at: 0, a: { x: 0, y: 0, strokeIds: new Set(), boxes: [] } };
+          acc.set(s.clientId, e);
+        }
+        e.a.strokeIds.add(s.id);
+        if ((s.at ?? 0) >= e.at) e.at = s.at ?? 0;
+        const r = s.size / 2;
+        let bx0 = Infinity,
+          by0 = Infinity,
+          bx1 = -Infinity,
+          by1 = -Infinity;
+        for (let i = 0; i < s.points.length; i += 2) {
+          bx0 = Math.min(bx0, s.points[i]);
+          bx1 = Math.max(bx1, s.points[i]);
+          by0 = Math.min(by0, s.points[i + 1]);
+          by1 = Math.max(by1, s.points[i + 1]);
+        }
+        e.a.boxes.push([bx0 - r, by0 - r, bx1 + r, by1 + r]);
+        e.minX = Math.min(e.minX, bx0);
+        e.maxX = Math.max(e.maxX, bx1);
+        e.minY = Math.min(e.minY, by0 - r);
       }
       anchors.current = new Map(
-        [...latest.entries()].map(([id, s]) => {
-          let minX = Infinity,
-            minY = Infinity,
-            maxX = -Infinity;
-          for (let i = 0; i < s.points.length; i += 2) {
-            minX = Math.min(minX, s.points[i]);
-            maxX = Math.max(maxX, s.points[i]);
-            minY = Math.min(minY, s.points[i + 1]);
-          }
-          return [id, { x: (minX + maxX) / 2, y: minY - s.size / 2, at: s.at, strokeId: s.id }];
-        }),
+        [...acc.entries()].map(([id, e]) => [id, { ...e.a, x: (e.minX + e.maxX) / 2, y: e.minY, at: e.at || undefined }]),
       );
+      mountsDirty.current = true;
+      // the highlighted artist's set was just replaced, so re-point at the fresh one
+      if (highlighted.current) setHighlight(anchors.current.get(highlighted.current)?.strokeIds ?? null);
     };
     rebuild();
     return subscribeRepaint(rebuild);
@@ -716,20 +749,34 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
       if (t - lastPick.current > 0.12) {
         lastPick.current = t;
         const ranked = [...anchors.current.entries()]
-          .map(([id, a]) => ({ id, a, d2: (a.x - cx) ** 2 + (a.y - cy) ** 2 }))
+          .map(([id, a]) => {
+            // nearest of their strokes, not their anchor — the anchor is the centre of everything
+            // they drew, which can sit in empty space nowhere near the bit you're aiming at
+            let d2 = Infinity;
+            for (const b of a.boxes) d2 = Math.min(d2, boxDist2(b, cx, cy));
+            return { id, a, d2 };
+          })
           .sort((p, q) => p.d2 - q.d2)
           .slice(0, MAX_SHOWN);
-        const want = new Set(ranked.map((r) => r.id));
+        // Land on someone's ink and it's just them — that is the whole point of the feature, and
+        // four avatars fanned out over a busy board tells you nothing about who drew what. Aim at
+        // the gaps between drawings and the nearby few come back, so you can still browse.
+        const direct = ranked.length > 0 && ranked[0].d2 < DIRECT_R ** 2;
+        const shown = direct ? ranked.slice(0, 1) : ranked;
+        const want = new Set(shown.map((r) => r.id));
         for (const [id, a] of anim.current) if (!want.has(id)) a.target = 0; // fade out anyone who dropped off
-        ranked.forEach((r, i) => {
+        shown.forEach((r, i) => {
           const a = anim.current.get(r.id);
           if (a) {
             a.target = 1;
             a.rank = i;
-          } else anim.current.set(r.id, { scale: 0, target: 1, rank: i });
+          } else {
+            anim.current.set(r.id, { scale: 0, target: 1, rank: i });
+            mountsDirty.current = true;
+          }
         });
-        // glow the nearest artist's stroke once the crosshair is close to it
-        hlStroke = ranked.length && ranked[0].d2 < 70 ** 2 ? ranked[0].a.strokeId : null;
+        // glow ALL of the nearest artist's work once the crosshair is close to any of it
+        hlStroke = ranked.length && ranked[0].d2 < 40 ** 2 ? ranked[0].id : null;
       }
     } else if (t - lastSeen.current > 0.35) {
       for (const a of anim.current.values()) a.target = 0;
@@ -737,20 +784,19 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
     }
     if (hlStroke !== highlighted.current) {
       highlighted.current = hlStroke;
-      setHighlight(hlStroke ? new Set([hlStroke]) : null);
+      setHighlight(hlStroke ? (anchors.current.get(hlStroke)?.strokeIds ?? null) : null);
     }
     // springs: scale each avatar toward its target, drop it once fully faded out
-    const alive: { id: string; at?: number }[] = [];
     const k = Math.min(1, dt * 10);
     for (const [id, a] of anim.current) {
       a.scale += (a.target - a.scale) * k;
       if (a.target === 0 && a.scale < 0.02) {
         anim.current.delete(id);
         groups.current.delete(id);
+        mountsDirty.current = true;
         continue;
       }
       const anc = anchors.current.get(id);
-      alive.push({ id, at: anc?.at });
       const g = groups.current.get(id);
       if (!anc || !g) continue;
       const lx = Math.max(-25, Math.min(25, (0.5 - anc.x / BOARD_W) * WB_W));
@@ -762,10 +808,14 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
       g.scale.setScalar(a.scale * (a.rank === 0 ? 1 : 0.82));
       g.visible = a.scale > 0.02;
     }
-    alive.sort((p, q) => (p.id < q.id ? -1 : 1)); // stable mount order, independent of rank
-    const key = alive.map((m) => `${m.id}:${m.at ?? 0}`).join("|");
-    if (key !== shownKey.current) {
-      shownKey.current = key;
+    // The mounted list changes maybe once a second, so it is rebuilt on a dirty flag rather than by
+    // fingerprinting it every frame — that cost an array, an object and a template string per artist
+    // plus a sort and a join, 60 times a second, to detect nothing almost every time.
+    if (mountsDirty.current) {
+      mountsDirty.current = false;
+      const alive = [...anim.current.keys()]
+        .map((id) => ({ id, at: anchors.current.get(id)?.at }))
+        .sort((p, q) => (p.id < q.id ? -1 : 1)); // stable mount order, independent of rank
       setMounted(alive);
       void fetchNames(alive.map((m) => m.id)).then(() => setTick((n) => n + 1)); // re-render once looks/names arrive
     }

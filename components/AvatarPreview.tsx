@@ -2,7 +2,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { Group } from "three";
 import { AvatarSkin } from "../lib/profileShared";
-import { AvatarFigure, makeHawaiianTexture } from "./avatarPieces";
+import { AvatarFigure, makeAvatarMaps } from "./avatarPieces";
 
 /** Spinning 3D preview of the character, drag to rotate. Renders the same AvatarFigure the
  *  game and the Hall of Fame use. Spin state is a module-scope scratch object (house pattern,
@@ -15,14 +15,14 @@ const Body = ({ skin }: { skin: AvatarSkin }) => {
   // Deliberately NOT disposed in an effect cleanup: StrictMode's mount→cleanup→mount cycle would
   // dispose the very texture the material keeps using (a black shirt in the create-character
   // modal). Nothing is leaked — unmounting this <Canvas> tears down its whole WebGL context.
-  const hawaiian = useMemo(() => makeHawaiianTexture(), []);
+  const maps = useMemo(() => makeAvatarMaps(), []);
   useFrame((_, dt) => {
     if (spin.auto) spin.y += dt * 0.9;
     if (g.current) g.current.rotation.y = spin.y;
   });
   return (
     <group ref={g} position={[0, -17, 0]}>
-      <AvatarFigure skin={skin} hawaiianMap={hawaiian} />
+      <AvatarFigure skin={skin} maps={maps} />
     </group>
   );
 };

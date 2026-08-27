@@ -28,6 +28,9 @@ export const COUNTER_KEYS = [
   "moodSwitches",
   "fridgeOpens",
   "closetOpens",
+  "chats",
+  "outfitChanges",
+  "unlocks",
 ] as const;
 export type CounterKey = (typeof COUNTER_KEYS)[number];
 

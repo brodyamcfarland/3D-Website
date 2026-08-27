@@ -880,6 +880,7 @@ const Closet = () => {
       radius: 44,
       anchor: () => new Vector3(HALF - 6, CLOSET_H - 14, -PANEL_W),
       label: () => (busy() ? null : closetDoors.right ? "change your fit" : "open your wardrobe"),
+      short: () => "wardrobe",
       onUse: () => {
         if (!closetDoors.right) {
           setDoor("right", true);

@@ -116,6 +116,52 @@ export const playSfx = (name: string, opts?: { volume?: number; rate?: number })
   }
 };
 
+// ---------- chat "voice" ----------
+// Synthesised rather than sampled: one short pitched blip per letter is exactly how Animal Crossing does
+// it, and it costs no asset, no download and no cache entry.
+let ac: AudioContext | null = null;
+const audioCtx = () => {
+  if (typeof window === "undefined") return null;
+  if (!ac) {
+    const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!C) return null;
+    ac = new C();
+  }
+  if (ac.state === "suspended") void ac.resume();
+  return ac;
+};
+
+const CHATTER_MAX = 12; // long messages would otherwise drone on well past the bubble
+
+/** Animalese: gibberish speech for a chat bubble. `voice` gives each speaker a consistent pitch. */
+export const playChatter = (text: string, voice = 0) => {
+  const ctx = audioCtx();
+  if (!ctx) return;
+  const letters = text.replace(/[^a-zA-Z]/g, "").slice(0, CHATTER_MAX);
+  if (!letters) return;
+  const base = 205 + (Math.abs(voice) % 7) * 27;
+  let t = ctx.currentTime;
+  for (const ch of letters) {
+    const n = ch.toLowerCase().charCodeAt(0) - 97; // 0..25, drives both pitch and "vowel"
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 900 + n * 62;
+    filter.Q.value = 3;
+    osc.type = "square";
+    osc.frequency.setValueAtTime(base + n * 13, t);
+    osc.frequency.exponentialRampToValueAtTime(base + n * 8 + 40, t + 0.07);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.075, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    osc.connect(filter).connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+    t += 0.072;
+  }
+};
+
 let stepFlip = false;
 /** Alternating footsteps with a little natural variation. */
 export const playFootstep = (sprint: boolean) => {

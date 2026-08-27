@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { TbArrowUp, TbBallBasketball, TbHandFinger, TbRefresh } from "react-icons/tb";
+import { TbArrowUp, TbBallBasketball, TbGlassFull, TbHandFinger, TbDeviceMobile, TbRefresh, TbX } from "react-icons/tb";
+import { useHudActions, type ActionKind } from "../lib/action";
 import { beginCharge, input, queueInteract, queueRecall, releaseThrow } from "../lib/input";
 
 const RADIUS = 44; // joystick travel in px
@@ -47,64 +48,81 @@ const Joystick = () => {
     >
       <div
         className="absolute left-1/2 top-1/2 h-14 w-14 rounded-full bg-white/40"
-        style={{
-          transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
-        }}
+        style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
       />
     </div>
   );
 };
 
-/** On-screen controls for phones: joystick (move), throw and recall buttons. Drag elsewhere to look. */
-const TouchControls = () => (
-  <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between p-5 pb-8">
-    <Joystick />
-    <div className="flex flex-col items-center gap-3">
-      <button
-        aria-label="Use"
-        className="pointer-events-auto flex h-12 w-12 touch-none items-center justify-center rounded-full border border-white/15 bg-black/70 backdrop-blur-md active:bg-white/30"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          queueInteract();
-        }}
-      >
-        <TbHandFinger size={22} />
-      </button>
-      <button
-        aria-label="Jump"
-        className="pointer-events-auto flex h-12 w-12 touch-none items-center justify-center rounded-full border border-white/15 bg-black/70 backdrop-blur-md active:bg-white/30"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          input.jump = true;
-        }}
-      >
-        <TbArrowUp size={22} />
-      </button>
-      <button
-        aria-label="Recall ball"
-        className="pointer-events-auto flex h-12 w-12 touch-none items-center justify-center rounded-full border border-white/15 bg-black/70 backdrop-blur-md active:bg-white/30"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          queueRecall();
-        }}
-      >
-        <TbRefresh size={22} />
-      </button>
-      <button
-        aria-label="Throw ball"
-        className="pointer-events-auto flex h-20 w-20 touch-none items-center justify-center rounded-full border border-[#4ec2e2]/60 bg-[#4ec2e2]/20 backdrop-blur-md active:bg-[#4ec2e2]/50"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          beginCharge();
-        }}
-        onPointerUp={() => releaseThrow()}
-        onPointerCancel={() => releaseThrow()}
-      >
-        <TbBallBasketball size={34} />
-      </button>
+const ICONS: Record<ActionKind, typeof TbHandFinger> = {
+  close: TbX,
+  desk: TbX,
+  use: TbHandFinger,
+  drink: TbGlassFull,
+  phone: TbDeviceMobile,
+  recall: TbRefresh,
+};
+
+const round = "flex touch-none items-center justify-center rounded-full border backdrop-blur-md";
+
+/**
+ * On-screen controls for phones: joystick to move, jump, and — instead of a fixed row of buttons that are
+ * mostly wrong at any given moment — one context button that becomes whatever the player is standing next
+ * to, plus a throw button that only exists while something is in hand.
+ */
+const TouchControls = () => {
+  const { action, throwable } = useHudActions();
+  const Icon = action ? ICONS[action.kind] : TbHandFinger;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between p-5 pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <Joystick />
+      <div className="flex flex-col items-end gap-3">
+        {action && (
+          <button
+            aria-label={action.label}
+            className={`${round} pointer-events-auto h-14 gap-2 border-white/15 bg-black/70 px-4 active:bg-white/30`}
+            // recall is the one context action that isn't an "E" press — it calls the ball home instead
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (action.kind === "recall") queueRecall();
+              else queueInteract();
+            }}
+          >
+            <Icon size={20} />
+            <span className="text-xs font-semibold uppercase tracking-wide">{action.label}</span>
+          </button>
+        )}
+        <div className="flex items-end gap-3">
+          <button
+            aria-label="Jump"
+            className={`${round} pointer-events-auto h-14 w-14 border-white/15 bg-black/70 active:bg-white/30`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              input.jump = true;
+            }}
+          >
+            <TbArrowUp size={22} />
+          </button>
+          {throwable && (
+            <button
+              aria-label="Throw"
+              className={`${round} pointer-events-auto h-20 w-20 border-[#4ec2e2]/60 bg-[#4ec2e2]/20 active:bg-[#4ec2e2]/50`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                beginCharge();
+              }}
+              onPointerUp={() => releaseThrow()}
+              onPointerCancel={() => releaseThrow()}
+            >
+              <TbBallBasketball size={34} />
+            </button>
+          )}
+        </div>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 export default TouchControls;

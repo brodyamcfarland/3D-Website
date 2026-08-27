@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { adminDenied, getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
 import { CLIENT_ID_RE } from "../../lib/profileShared";
 import { COUNTER_KEYS, SiteStats } from "../../lib/statsShared";
 
@@ -61,11 +61,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!db) return res.status(503).json({ error: "storage not configured" });
   res.setHeader("Cache-Control", "no-store");
   try {
-    if (await overDailyBudget(db)) return res.status(503).json({ error: "daily capacity reached" });
+    // GET spends the 9-command readAll pipeline; POST spends a short write pipeline
+    if (await overDailyBudget(db, req.method === "GET" ? 12 : 6)) return res.status(503).json({ error: "daily capacity reached" });
 
     if (req.method === "GET") {
       if (await overLimit(db, `rl:stats-get:${getIp(req)}`, 30)) return res.status(429).json({ error: "slow down" });
-      return res.status(200).json(await readAll(db));
+      const stats = await readAll(db);
+      // Shared by every visitor and nobody can tell a wall poster is half a minute stale, so let the
+      // CDN answer the once-a-minute poll: N visitors collapse to two origin reads a minute.
+      res.setHeader("Cache-Control", "public, s-maxage=30, stale-while-revalidate=60");
+      return res.status(200).json(stats);
     }
 
     if (req.method === "POST") {
@@ -82,14 +87,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       p.sadd(VISITORS, clientId);
       await p.exec();
-      return res.status(200).json(await readAll(db));
+      // Deliberately NOT echoing the whole readAll here: the client already counted these
+      // optimistically, and re-reading every counter on each flush tripled the cost of a write.
+      return res.status(200).json({ ok: true });
     }
 
     if (req.method === "DELETE") {
-      const key = process.env.WHITEBOARD_ADMIN_KEY;
-      const given = req.headers["x-wb-admin"];
-      if (!key) return res.status(404).json({ error: "not found" });
-      if (typeof given !== "string" || given !== key) return res.status(401).json({ error: "unauthorized" });
+      const denied = adminDenied(req);
+      if (denied) return res.status(denied).json({ error: denied === 404 ? "not found" : "unauthorized" });
       await db.del(COUNTERS);
       await db.del(VISITORS);
       return res.status(200).json({ ok: true });

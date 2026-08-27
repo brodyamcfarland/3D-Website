@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
-import { RefObject, useMemo, useRef } from "react";
-import { CanvasTexture, Group, RepeatWrapping, SRGBColorSpace } from "three";
-import { AvatarSkin } from "../lib/profileShared";
+import { RefObject, useEffect, useMemo, useRef } from "react";
+import { CanvasTexture, DoubleSide, FrontSide, Group, RepeatWrapping, SRGBColorSpace } from "three";
+import { AvatarSkin, wearsMiniShades } from "../lib/profileShared";
 
 /** Shared avatar wardrobe pieces — used by BOTH the in-game rig (Player.tsx) and the
  *  character-builder preview (AvatarPreview.tsx). Keep geometry consistent with the rig:
@@ -56,17 +56,79 @@ export const makeHawaiianTexture = () => {
   t.wrapS = t.wrapT = RepeatWrapping;
   return t;
 };
-const hawaiianTex = makeHawaiianTexture(); // the main scene's copy
+/**
+ * The champion jersey's prints. Transparent everywhere except the lettering, because these are decal
+ * planes laid over the shirt colour rather than a wrap on the torso box — that way the jersey still
+ * takes whatever colour the player picked.
+ *
+ * Back and front are separate textures: the front carries the number alone, so it can't be the back
+ * print scaled down (which squeezed WEENIE into an unreadable smear above the 69).
+ */
+const jerseyCanvas = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  draw(ctx);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+};
+
+/** Outlined white lettering, the way a real jersey number is printed. */
+const jerseyText = (ctx: CanvasRenderingContext2D, text: string, y: number, size: number) => {
+  ctx.font = `800 ${size}px Arial Black, Arial, sans-serif`;
+  ctx.lineWidth = size * 0.13;
+  ctx.strokeStyle = "rgba(0,0,0,0.55)";
+  ctx.strokeText(text, 128, y, 232);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(text, 128, y, 232);
+};
+
+/** Back: WEENIE across the shoulders over a big 69. */
+export const makeJerseyTexture = () =>
+  jerseyCanvas((ctx) => {
+    jerseyText(ctx, "WEENIE", 56, 46);
+    jerseyText(ctx, "69", 160, 150);
+  });
+
+/** Front: the number on its own. */
+export const makeJerseyFrontTexture = () => jerseyCanvas((ctx) => jerseyText(ctx, "69", 128, 190));
+
+/** Canvas prints an avatar may need. Bundled because a texture must not be shared across WebGL
+ *  contexts — the builder-preview <Canvas> makes its own set. */
+export interface AvatarMaps {
+  hawaiian?: CanvasTexture | null;
+  jersey?: CanvasTexture | null;
+  jerseyFront?: CanvasTexture | null;
+}
+export const makeAvatarMaps = (): AvatarMaps => ({
+  hawaiian: makeHawaiianTexture(),
+  jersey: makeJerseyTexture(),
+  jerseyFront: makeJerseyFrontTexture(),
+});
+
+const sceneMaps = makeAvatarMaps(); // the main scene's copies
+const hawaiianTex = sceneMaps.hawaiian;
 
 /** The hawaiian print, also used by the closet's mini hanger shirts (Room.tsx). */
 export const hawaiianTexture = hawaiianTex;
 
 /** Deal-with-it pixel shades on the face (-z side of the head group): chunky 8-bit rows —
  *  full top bar, two stair-stepped lenses, a bridge, and arms along the sides of the head. */
-const ShadePixel = ({ x, y, w, h = 0.62 }: { x: number; y: number; w: number; h?: number }) => (
-  <mesh position={[x, y, -4.05]} rotation={[0, Math.PI, 0]}>
+const LENS = "#0a0a0a";
+/** the cartoon shine on each lens — a fat pixel high on the outer edge, a small one below it */
+const GLINT = "#ffffff";
+const ShadePixel = ({ x, y, w, h = 0.62, color = LENS, z = -4.05 }: { x: number; y: number; w: number; h?: number; color?: string; z?: number }) => (
+  <mesh position={[x, y, z]} rotation={[0, Math.PI, 0]}>
     <planeGeometry args={[w, h]} />
-    <meshStandardMaterial color="#0a0a0a" roughness={0.3} />
+    {/* the glint stays bright in a dim room — it reads as reflected light, not paint */}
+    <meshStandardMaterial color={color} roughness={0.3} emissive={color} emissiveIntensity={color === GLINT ? 0.45 : 0} />
   </mesh>
 );
 
@@ -83,15 +145,131 @@ export const MemeShades = () => (
     <ShadePixel x={2.26} y={0.31} w={2.48} />
     <ShadePixel x={-2.88} y={-0.31} w={1.24} />
     <ShadePixel x={2.88} y={-0.31} w={1.24} />
+    {/* shine: the meme's two-pixel glint on each lens, sitting a hair proud of the black */}
+    {[-1, 1].map((s) => (
+      <group key={s}>
+        <ShadePixel x={s * 2.95} y={0.95} w={0.66} h={0.3} color={GLINT} z={-4.07} />
+        <ShadePixel x={s * 2.4} y={0.33} w={0.36} h={0.26} color={GLINT} z={-4.07} />
+      </group>
+    ))}
     {/* arms along the head sides: single-sided outward planes — invisible from the
         first-person camera inside the head (solid boxes showed up on wide screens) */}
     {[-1, 1].map((s) => (
       <mesh key={s} position={[s * 4.08, 1.45, -1.6]} rotation={[0, (s * Math.PI) / 2, 0]}>
         <planeGeometry args={[4.9, 0.55]} />
-        <meshStandardMaterial color="#0a0a0a" roughness={0.3} />
+        <meshStandardMaterial color={LENS} roughness={0.3} />
       </mesh>
     ))}
   </>
+);
+
+/** Mini shades' black plastic and the smoked glass it holds. */
+const MINI_FRAME = "#0a0a0a";
+const MINI_GLASS = "#26262e";
+/** Lens centre in head space — high enough to ride the top of the cheeks, low enough that the eyes
+ *  (y -0.2 … 1.4) stay completely uncovered. */
+const MINI_Y = -0.68;
+/** round glass squashed wide and shallow: the oval the frame is cut to */
+const MINI_OVAL: [number, number, number] = [1.3, 0.72, 1];
+
+/** One itty-bitty lens: stacked discs so the glass bulges off the face like a coke bottle. */
+const MiniLens = ({ s }: { s: number }) => (
+  <group position={[s * 1.05, MINI_Y, -4.06]}>
+    <group scale={MINI_OVAL}>
+      <mesh position={[0, 0, -0.16]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.5, 0.52, 0.32, 14]} />
+        <meshStandardMaterial color={MINI_GLASS} roughness={0.12} transparent opacity={0.78} />
+      </mesh>
+      <mesh position={[0, 0, -0.38]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.34, 0.46, 0.24, 14]} />
+        <meshStandardMaterial color={MINI_GLASS} roughness={0.08} transparent opacity={0.86} />
+      </mesh>
+      {/* rim around the thick edge */}
+      <mesh position={[0, 0, -0.3]}>
+        <torusGeometry args={[0.52, 0.1, 6, 16]} />
+        <meshStandardMaterial color={MINI_FRAME} roughness={0.35} />
+      </mesh>
+    </group>
+  </group>
+);
+
+/** The frame from one lens to the ear: across the cheek, up the corner of the face, then back along
+ *  the side of the head — ending on the very same run the meme shades' arms take, since that's where
+ *  a temple sits regardless of how small the lenses are. The cheek bar rides below the eyes. */
+const MiniTemple = ({ s }: { s: number }) => (
+  <group>
+    <mesh position={[s * 2.9, MINI_Y, -4.12]}>
+      <boxGeometry args={[2.4, 0.16, 0.16]} />
+      <meshStandardMaterial color={MINI_FRAME} roughness={0.35} />
+    </mesh>
+    <mesh position={[s * 4.06, 0.39, -3.95]}>
+      <boxGeometry args={[0.16, 2.3, 0.16]} />
+      <meshStandardMaterial color={MINI_FRAME} roughness={0.35} />
+    </mesh>
+    {/* same x/y/z run as MemeShades' arms */}
+    <mesh position={[s * 4.06, 1.45, -1.6]}>
+      <boxGeometry args={[0.16, 0.16, 4.9]} />
+      <meshStandardMaterial color={MINI_FRAME} roughness={0.35} />
+    </mesh>
+  </group>
+);
+
+/**
+ * Mini shades: tiny black oval coke-bottle glasses perched on the nose, just under the eyes —
+ * the eyes stay visible above them, which is the whole joke.
+ *
+ * Solid geometry standing off the front of the head, so like the hat and the cigarette they ride
+ * the group hidden from the player's own camera (see Player.tsx) — otherwise the rims float in the
+ * middle of your own view. Mirrors and other players render from their own cameras and see them.
+ */
+export const MiniShades = () => (
+  <>
+    {[-1, 1].map((s) => (
+      <group key={s}>
+        <MiniLens s={s} />
+        <MiniTemple s={s} />
+      </group>
+    ))}
+    {/* bridge across the nose */}
+    <mesh position={[0, MINI_Y, -4.36]}>
+      <boxGeometry args={[0.9, 0.14, 0.14]} />
+      <meshStandardMaterial color={MINI_FRAME} roughness={0.35} />
+    </mesh>
+  </>
+);
+
+/**
+ * Cigarette hanging out of the mouth, angled down: paper, a band of ash, and a lit ember.
+ *
+ * Solid geometry standing off the front of the head, so like the hat it is mounted in the group that
+ * is hidden from the player's own camera (see Player.tsx) — otherwise it hangs in your own view.
+ * Other players and the closet mirrors render from their own cameras and see it normally.
+ */
+export const Cigarette = () => (
+  // Pinned to the right corner of the mouth: the mouth plane is 3 wide at y -2, so its corner is
+  // (1.5, -2). It used to sit at (1.75, -2.4) — past the lip and low, so it read as stuck to the cheek.
+  <group position={[1.5, -2.05, -4.12]} rotation={[-0.42, 0, 0.1]}>
+    {/* paper */}
+    <mesh position={[0, 0, -1.15]}>
+      <boxGeometry args={[0.36, 0.36, 2.3]} />
+      <meshStandardMaterial color="#f4f1e8" roughness={0.75} />
+    </mesh>
+    {/* filter, at the lip end */}
+    <mesh position={[0, 0, -0.2]}>
+      <boxGeometry args={[0.38, 0.38, 0.6]} />
+      <meshStandardMaterial color="#c8a15a" roughness={0.85} />
+    </mesh>
+    {/* burnt ash */}
+    <mesh position={[0, 0, -2.45]}>
+      <boxGeometry args={[0.34, 0.34, 0.34]} />
+      <meshStandardMaterial color="#4a4a4a" roughness={1} />
+    </mesh>
+    {/* ember */}
+    <mesh position={[0, 0, -2.66]}>
+      <boxGeometry args={[0.3, 0.3, 0.12]} />
+      <meshStandardMaterial color="#ff6a2a" emissive="#ff4d0d" emissiveIntensity={2.2} roughness={0.4} />
+    </mesh>
+  </group>
 );
 
 /** Pullover hoodie: bulkier body, hood bunched behind the neck, kangaroo pocket and drawstrings. */
@@ -140,10 +318,65 @@ const DEEP_V_ROWS: [y: number, w: number][] = [
   [19.45, 1.1],
 ];
 
-/** Torso in the chosen top: plain tee colour, hoodie, deep V, the hawaiian print, or a bikini top.
- *  `hawaiianMap` overrides the print texture (a canvas rendering in its own WebGL context needs its own copy). */
-export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap?: CanvasTexture | null }) =>
-  skin.top === "hoodie" ? (
+/** Neckline scoop: a real half-disc, centred on the shoulder line (y 24). */
+const NECK_R = 2.8;
+
+/**
+ * The champion basketball jersey: sleeveless, wide armholes, contrast trim, WEENIE 69 on the back.
+ * Earned by placing top 3 on either leaderboard (lib/unlocks.ts).
+ */
+const JerseyTorso = ({ skin, map, frontMap }: { skin: AvatarSkin; map?: CanvasTexture | null; frontMap?: CanvasTexture | null }) => {
+  const trim = darken(skin.topColor, 0.6);
+  return (
+    <group>
+      {/* Same 9×12×3.6 box as every other top, at the same y. It used to be 10.8 tall, which left a
+          strip of bare neck between the collar and the head. */}
+      <mesh position={[0, 18, 2]}>
+        <boxGeometry args={[9, 12, 3.6]} />
+        <meshStandardMaterial color={skin.topColor} roughness={0.85} />
+      </mesh>
+      {/* armholes: bare shoulder either side, so it reads sleeveless */}
+      {[-4, 4].map((x) => (
+        <mesh key={x} position={[x, 23.2, 2]}>
+          <boxGeometry args={[1.2, 2.4, 3.7]} />
+          <meshStandardMaterial color={skin.tone} roughness={0.9} />
+        </mesh>
+      ))}
+      {/* Deep round neck: one half-disc of skin tone on the front face (the face is -z, so -z is the
+          front). An actual circle, not a stack of rows — rows read as a pile of squares here. */}
+      <mesh position={[0, 24, 0.14]} rotation={[0, Math.PI, 0]}>
+        <circleGeometry args={[NECK_R, 32, Math.PI, Math.PI]} />
+        <meshStandardMaterial color={skin.tone} roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 12.5, 2]}>
+        <boxGeometry args={[9.1, 0.8, 3.65]} />
+        <meshStandardMaterial color={trim} roughness={0.85} />
+      </mesh>
+      {/* back print — the character faces -z, so +z is the back */}
+      {map && (
+        <mesh position={[0, 18, 3.87]}>
+          <planeGeometry args={[7.6, 8.4]} />
+          <meshStandardMaterial key="jerseyprint" map={map} transparent depthWrite={false} roughness={0.85} />
+        </mesh>
+      )}
+      {/* front: the number only, sitting under the scoop */}
+      {frontMap && (
+        <mesh position={[0, 16.6, 0.12]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[4.4, 4.4]} />
+          <meshStandardMaterial key="jerseyfront" map={frontMap} transparent depthWrite={false} roughness={0.85} />
+        </mesh>
+      )}
+    </group>
+  );
+};
+
+/** Torso in the chosen top: plain tee colour, hoodie, deep V, the hawaiian print, a bikini top, or
+ *  the champion jersey. `maps` overrides the canvas prints (a separate WebGL context needs its own). */
+export const TorsoMesh = ({ skin, maps }: { skin: AvatarSkin; maps?: AvatarMaps }) => {
+  const hawaiianMap = maps?.hawaiian ?? sceneMaps.hawaiian;
+  return skin.top === "jersey" ? (
+    <JerseyTorso skin={skin} map={maps?.jersey ?? sceneMaps.jersey} frontMap={maps?.jerseyFront ?? sceneMaps.jerseyFront} />
+  ) : skin.top === "hoodie" ? (
     <HoodieTorso skin={skin} />
   ) : skin.top === "deepv" ? (
     <group>
@@ -201,10 +434,12 @@ export const TorsoMesh = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap
       )}
     </mesh>
   );
+};
 
 /** Inner leg meshes for a leg pivot group: pants, short shorts, the Big Boys, beach-boy or bikini. */
-export const LegMeshes = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap?: CanvasTexture | null }) =>
-  skin.legs === "beach" ? (
+export const LegMeshes = ({ skin, maps }: { skin: AvatarSkin; maps?: AvatarMaps }) => {
+  const hawaiianMap = maps?.hawaiian ?? sceneMaps.hawaiian;
+  return skin.legs === "beach" ? (
     <>
       {/* hawaiian board shorts (same print as the shirt) */}
       <mesh position={[0, -2, 0]}>
@@ -276,6 +511,7 @@ export const LegMeshes = ({ skin, hawaiianMap }: { skin: AvatarSkin; hawaiianMap
       <meshStandardMaterial color={skin.legsColor} />
     </mesh>
   );
+};
 
 const darken = (hex: string, f = 0.72) => {
   const n = parseInt(hex.slice(1), 16);
@@ -349,6 +585,94 @@ export const ChefHat = () => (
   </group>
 );
 
+/**
+ * The weenie hat: a fat little dachshund lying nose-to-tail along the top of the head — muzzle out
+ * over the brow, ears down either side of the skull, tail up at the back.
+ * Champion gear — earned by placing top 3 on the Weeny Jump board.
+ *
+ * Laid out along z on purpose. The dog used to run left-to-right across the head while its face
+ * pointed forward, so it read as a sausage with a head glued to the side of it.
+ *
+ * Every piece sits above HEAD_TOP, so (like the toque) plain solid boxes are safe: the first-person
+ * camera lives inside the head cube and never sees the underside.
+ */
+export const WeenieHat = ({ color = "#8d5524" }: { color?: string }) => {
+  const ear = darken(color, 0.6);
+  const snout = darken(color, 0.86);
+  const Y = HEAD_TOP + 2.1; // body centre, sitting on the skull
+  const W = 4.2; // how fat he is
+  return (
+    <group>
+      {/* the sausage: long front-to-back, and deliberately chunky */}
+      <mesh position={[0, Y, 0.6]}>
+        <boxGeometry args={[W, 4, 10.4]} />
+        <meshStandardMaterial color={color} roughness={0.85} />
+      </mesh>
+      {/* chest, a touch deeper where the neck meets the body */}
+      <mesh position={[0, Y - 0.35, -3.6]}>
+        <boxGeometry args={[W + 0.3, 4.1, 3.4]} />
+        <meshStandardMaterial color={color} roughness={0.85} />
+      </mesh>
+      {/* head, out over the brow and lifted a little */}
+      <mesh position={[0, Y + 1.5, -6]}>
+        <boxGeometry args={[3.7, 3.5, 3.4]} />
+        <meshStandardMaterial color={color} roughness={0.85} />
+      </mesh>
+      {/* muzzle */}
+      <mesh position={[0, Y + 0.75, -8]}>
+        <boxGeometry args={[2.1, 1.8, 2.2]} />
+        <meshStandardMaterial color={snout} roughness={0.8} />
+      </mesh>
+      {/* nose on the very end of it */}
+      <mesh position={[0, Y + 1.05, -9.2]}>
+        <boxGeometry args={[1.1, 0.85, 0.45]} />
+        <meshStandardMaterial color="#1b1b1f" roughness={0.35} />
+      </mesh>
+      {/* eyes, on the front of the head above the muzzle */}
+      {[-1, 1].map((x) => (
+        <mesh key={x} position={[x, Y + 2, -7.72]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.6, 0.6]} />
+          <meshStandardMaterial color="#1b1b1f" />
+        </mesh>
+      ))}
+      {/* long floppy ears hanging past the jaw, hugging the sides of the skull */}
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * 2.15, Y + 0.35, -6]} rotation={[0.12, 0, s * 0.06]}>
+          <boxGeometry args={[1, 4.4, 2.8]} />
+          <meshStandardMaterial color={ear} roughness={0.9} />
+        </mesh>
+      ))}
+      {/* stubby legs poking out of the sides — he is far too long to reach the ground */}
+      {[-1, 1].map((s) =>
+        [-2.6, 3.4].map((z) => (
+          <mesh key={`${s}${z}`} position={[s * (W / 2 + 0.35), Y - 1.5, z]}>
+            <boxGeometry args={[0.9, 1.5, 1.7]} />
+            <meshStandardMaterial color={color} roughness={0.9} />
+          </mesh>
+        )),
+      )}
+      {/* paws */}
+      {[-1, 1].map((s) =>
+        [-2.6, 3.4].map((z) => (
+          <mesh key={`p${s}${z}`} position={[s * (W / 2 + 0.35), Y - 2.35, z - 0.25]}>
+            <boxGeometry args={[1, 0.7, 2]} />
+            <meshStandardMaterial color={snout} roughness={0.9} />
+          </mesh>
+        )),
+      )}
+      {/* rump, then the tail curling up off the back */}
+      <mesh position={[0, Y + 0.15, 5.4]}>
+        <boxGeometry args={[W - 0.2, 3.6, 2.4]} />
+        <meshStandardMaterial color={color} roughness={0.85} />
+      </mesh>
+      <mesh position={[0, Y + 2.1, 6.5]} rotation={[0.6, 0, 0]}>
+        <boxGeometry args={[0.85, 3, 0.85]} />
+        <meshStandardMaterial color={color} roughness={0.85} />
+      </mesh>
+    </group>
+  );
+};
+
 const COWL = "#23252b";
 /** Bat-cowl: helmet over the head with white eye slits and two tall ears; chin and mouth stay bare. */
 export const BatCowl = () => (
@@ -383,7 +707,15 @@ export const BatCowl = () => (
 /** Whatever is on this character's head. One place, so the rig, the preview and the
  *  Hall of Fame trophies can never drift apart when a hat is added. */
 export const HatMesh = ({ skin }: { skin: AvatarSkin }) =>
-  skin.hat === "beanie" ? <Beanie color={skin.hatColor} /> : skin.hat === "chef" ? <ChefHat /> : skin.hat === "batman" ? <BatCowl /> : null;
+  skin.hat === "beanie" ? (
+    <Beanie color={skin.hatColor} />
+  ) : skin.hat === "chef" ? (
+    <ChefHat />
+  ) : skin.hat === "batman" ? (
+    <BatCowl />
+  ) : skin.hat === "weenie" ? (
+    <WeenieHat color={skin.hatColor} />
+  ) : null;
 
 /** Static full-body character in a given outfit — feet at y=0, ~32.5 tall, faces -z.
  *  Used by the builder preview and the Hall of Fame trophies.
@@ -393,12 +725,12 @@ export const AvatarFigure = ({
   skin,
   seated = false,
   detail = "full",
-  hawaiianMap,
+  maps,
 }: {
   skin: AvatarSkin;
   seated?: boolean;
   detail?: "full" | "low";
-  hawaiianMap?: CanvasTexture | null;
+  maps?: AvatarMaps;
 }) =>
   detail === "low" ? (
     // distant-trophy version: ~8 boxes, no face/pixel details (invisible at small scale anyway)
@@ -440,11 +772,50 @@ export const AvatarFigure = ({
           ))}
         </>
       )}
+      {skin.hat === "weenie" && (
+        <>
+          {/* body, head and ears — the long-dog silhouette is all that reads at trophy scale */}
+          <mesh position={[0, 34.6, 0.6]}>
+            <boxGeometry args={[4.2, 4, 10.4]} />
+            <meshStandardMaterial color={skin.hatColor} />
+          </mesh>
+          <mesh position={[0, 36.1, -6]}>
+            <boxGeometry args={[3.7, 3.5, 3.4]} />
+            <meshStandardMaterial color={skin.hatColor} />
+          </mesh>
+          {[-2.15, 2.15].map((x) => (
+            <mesh key={x} position={[x, 34.95, -6]}>
+              <boxGeometry args={[1, 4.4, 2.8]} />
+              <meshStandardMaterial color={darken(skin.hatColor, 0.6)} />
+            </mesh>
+          ))}
+        </>
+      )}
       {skin.shades && (
         <mesh position={[0, 29.6, -4.06]} rotation={[0, Math.PI, 0]}>
           <planeGeometry args={[7.7, 1.9]} />
           <meshStandardMaterial color="#0a0a0a" />
         </mesh>
+      )}
+      {wearsMiniShades(skin) && (
+        // at trophy scale the tiny lenses collapse to one dark stub just under the eyes
+        <mesh position={[0, 28.5 + MINI_Y, -4.06]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[3.4, 0.8]} />
+          <meshStandardMaterial color={MINI_FRAME} />
+        </mesh>
+      )}
+      {skin.cig && (
+        // at trophy scale only the lit tip carries; the paper is a single stub
+        <group position={[1.5, 26.45, -4.12]} rotation={[-0.42, 0, 0.1]}>
+          <mesh position={[0, 0, -1.2]}>
+            <boxGeometry args={[0.36, 0.36, 2.4]} />
+            <meshStandardMaterial color="#f4f1e8" />
+          </mesh>
+          <mesh position={[0, 0, -2.6]}>
+            <boxGeometry args={[0.32, 0.32, 0.4]} />
+            <meshStandardMaterial color="#ff6a2a" emissive="#ff4d0d" emissiveIntensity={2.2} />
+          </mesh>
+        </group>
       )}
       <mesh position={[0, 18, 2]}>
         <boxGeometry args={[skin.top === "hoodie" ? 9.6 : 9, 12, skin.top === "hoodie" ? 4.2 : 3.6]} />
@@ -455,6 +826,17 @@ export const AvatarFigure = ({
           <boxGeometry args={[8.8, 3.6, 3.4]} />
           <meshStandardMaterial color={darken(skin.topColor, 0.78)} />
         </mesh>
+      )}
+      {skin.top === "jersey" && (
+        // bare shoulders are what makes a vest read as a vest, even this far away
+        <>
+          {[-3.85, 3.85].map((x) => (
+            <mesh key={x} position={[x, 23.1, 2]}>
+              <boxGeometry args={[1.5, 2.2, 3.7]} />
+              <meshStandardMaterial color={skin.tone} />
+            </mesh>
+          ))}
+        </>
       )}
       {skin.top === "bikini" && (
         <mesh position={[0, 21, 2]}>
@@ -515,11 +897,13 @@ export const AvatarFigure = ({
       </mesh>
       <HatMesh skin={skin} />
       {skin.shades && <MemeShades />}
+      {wearsMiniShades(skin) && <MiniShades />}
+      {skin.cig && <Cigarette />}
     </group>
-    <TorsoMesh skin={skin} hawaiianMap={hawaiianMap} />
+    <TorsoMesh skin={skin} maps={maps} />
     {[-2.4, 2.4].map((x) => (
       <group key={x} position={[x, 12, 2]} rotation={seated ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
-        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
+        <LegMeshes skin={skin} maps={maps} />
       </group>
     ))}
     {[-6.6, 6.6].map((x) => (
@@ -574,6 +958,88 @@ export const NamePlate = ({ text, sub, width = 7 }: { text: string; sub?: string
 };
 
 /**
+ * Speech bubble above a peer's head. Same canvas trick as NamePlate (occludes properly, costs one
+ * texture) but wrapped to a few lines with a tail pointing down at the speaker.
+ *
+ * Unlike NamePlate, the text here changes with every message, so the old texture is disposed on
+ * change — otherwise a chatty room would leak a canvas per line.
+ */
+const BUBBLE_W = 320;
+const BUBBLE_PAD = 18;
+const BUBBLE_LINE = 30;
+const BUBBLE_MAX_LINES = 3;
+
+export const ChatBubble = ({ text, width = 13, mirrored = false }: { text: string; width?: number; mirrored?: boolean }) => {
+  const tex = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const measure = document.createElement("canvas").getContext("2d");
+    if (!measure) return null;
+    const font = "600 26px Arial, sans-serif";
+    measure.font = font;
+
+    // greedy wrap, then hard-truncate so one very long word can't run off the bubble
+    const lines: string[] = [];
+    let line = "";
+    for (const word of text.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (measure.measureText(next).width > BUBBLE_W - BUBBLE_PAD * 2 && line) {
+        lines.push(line);
+        line = word;
+        if (lines.length === BUBBLE_MAX_LINES) break;
+      } else line = next;
+    }
+    if (lines.length < BUBBLE_MAX_LINES && line) lines.push(line);
+
+    const tail = 16;
+    const body = lines.length * BUBBLE_LINE + BUBBLE_PAD * 2;
+    const c = document.createElement("canvas");
+    c.width = BUBBLE_W;
+    c.height = body + tail;
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.strokeStyle = "rgba(78,194,226,0.6)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(4, 4, BUBBLE_W - 8, body - 8, 16);
+    ctx.fill();
+    ctx.stroke();
+    // tail
+    ctx.beginPath();
+    ctx.moveTo(BUBBLE_W / 2 - 13, body - 10);
+    ctx.lineTo(BUBBLE_W / 2, body + tail - 6);
+    ctx.lineTo(BUBBLE_W / 2 + 13, body - 10);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    lines.forEach((l, i) => ctx.fillText(l, BUBBLE_W / 2, BUBBLE_PAD + BUBBLE_LINE * (i + 0.5), BUBBLE_W - BUBBLE_PAD * 2));
+
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }, [text]);
+
+  useEffect(() => () => tex?.dispose(), [tex]);
+
+  if (!tex) return null;
+  return (
+    // `mirrored` pre-flips the text so it reads the right way round in a reflection — a mirror pass
+    // reverses left-to-right, and the local player's bubble is only ever seen in one. The negative
+    // scale flips the winding too, hence DoubleSide.
+    <mesh scale={mirrored ? [-1, 1, 1] : [1, 1, 1]}>
+      <planeGeometry args={[width, (width * tex.image.height) / tex.image.width]} />
+      <meshBasicMaterial map={tex} transparent depthWrite={false} side={mirrored ? DoubleSide : FrontSide} />
+    </mesh>
+  );
+};
+
+/**
  * Third-person avatar for other people in the room. Identical wardrobe pieces and identical
  * joint positions to AvatarFigure — it lives next to it so a redesign touches both at once —
  * but the arms and legs swing. A remote player gliding around with stiff legs reads as a bug,
@@ -587,13 +1053,13 @@ export const WalkingAvatar = ({
   skin,
   swing,
   carrying,
-  hawaiianMap,
+  maps,
 }: {
   skin: AvatarSkin;
   swing: RefObject<number>;
   /** holding the basketball: the right arm tucks up and forward instead of swinging */
   carrying?: RefObject<boolean>;
-  hawaiianMap?: CanvasTexture | null;
+  maps?: AvatarMaps;
 }) => {
   const legL = useRef<Group>(null);
   const legR = useRef<Group>(null);
@@ -629,13 +1095,15 @@ export const WalkingAvatar = ({
         </mesh>
         <HatMesh skin={skin} />
         {skin.shades && <MemeShades />}
+        {wearsMiniShades(skin) && <MiniShades />}
+        {skin.cig && <Cigarette />}
       </group>
-      <TorsoMesh skin={skin} hawaiianMap={hawaiianMap} />
+      <TorsoMesh skin={skin} maps={maps} />
       <group ref={legL} position={[-2.4, 12, 2]}>
-        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
+        <LegMeshes skin={skin} maps={maps} />
       </group>
       <group ref={legR} position={[2.4, 12, 2]}>
-        <LegMeshes skin={skin} hawaiianMap={hawaiianMap} />
+        <LegMeshes skin={skin} maps={maps} />
       </group>
       <group ref={armL} position={[-6.6, 23, 1]} rotation={[0, 0, 0.12]}>
         <mesh position={[0, -6, 0]} castShadow>

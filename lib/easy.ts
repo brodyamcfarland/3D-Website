@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getClientId } from "./clientId";
+import { claimUnlocks } from "./unlocks";
 
 /** Easy-button stats: global press count + unique pressers (Redis via pages/api/easy.ts).
  *  Presses are counted optimistically and flushed to the server in batches, mash-friendly. */
@@ -52,6 +53,7 @@ const flush = async () => {
       count = data.count;
       people = data.people;
       emit();
+      void claimUnlocks(); // the server now knows this device pressed it — that earns the cigarette
     }
   } catch {
     /* offline — the optimistic count stands locally */

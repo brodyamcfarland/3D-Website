@@ -71,6 +71,7 @@ const Door = ({ name }: Props) => {
         radius: 16, // right up against the door
         anchor: () => new Vector3(DOOR_X, H + 5, HALF - 4),
         label: () => (player.action || getViewing() || !looking.current ? null : "go back to the 2-D website"),
+        short: () => "leave",
         onUse: () => go(router, PORTFOLIO_URL),
       }),
     [router],

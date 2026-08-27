@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
+import { adminDenied, getIp, getRedis, overDailyBudget, overLimit } from "../../lib/apiKv";
 import { CLIENT_ID_RE, PlayerProfile } from "../../lib/profileShared";
 
 export const config = { api: { bodyParser: { sizeLimit: "4kb" } } };
@@ -75,19 +75,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const score = body?.score;
         if (typeof score !== "number" || !Number.isInteger(score) || score < 1 || score > WEENY_MAX) return res.status(400).json({ error: "bad score" });
         await db.zadd(WEENY, { gt: true }, { score, member: clientId });
-        const best = await db.zscore(WEENY, clientId);
-        return res.status(200).json({ best: Number(best ?? score) });
+        const [best, rank] = await Promise.all([db.zscore(WEENY, clientId), db.zrevrank(WEENY, clientId)]);
+        // rank is 0-based; the client uses it to decide whether to try claiming the champion gear
+        return res.status(200).json({ best: Number(best ?? score), rank });
       }
       const total = await db.zincrby(SCORES, POINTS_PER_BASKET, clientId);
-      return res.status(200).json({ points: Number(total) });
+      const rank = await db.zrevrank(SCORES, clientId);
+      return res.status(200).json({ points: Number(total), rank });
     }
 
     if (req.method === "DELETE") {
       // admin: reset the leaderboard (or one player with ?clientId=)
-      const key = process.env.WHITEBOARD_ADMIN_KEY;
-      const given = req.headers["x-wb-admin"];
-      if (!key) return res.status(404).json({ error: "not found" });
-      if (typeof given !== "string" || given !== key) return res.status(401).json({ error: "unauthorized" });
+      const denied = adminDenied(req);
+      if (denied) return res.status(denied).json({ error: denied === 404 ? "not found" : "unauthorized" });
       const clientId = req.query.clientId;
       if (typeof clientId === "string" && CLIENT_ID_RE.test(clientId)) await Promise.all([db.zrem(SCORES, clientId), db.zrem(WEENY, clientId)]);
       else await Promise.all([db.del(SCORES), db.del(WEENY)]);

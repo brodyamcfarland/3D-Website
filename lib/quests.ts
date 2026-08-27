@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { claimHallOfFame } from "./hof";
+import { claimUnlocks } from "./unlocks";
 import { playSfx } from "./sfx";
 import { bump } from "./stats";
 
@@ -18,8 +19,8 @@ let quests: Quest[] = [
   { id: "drink", title: "Grab and Drink Bev", desc: "Open the mini fridge by the door, grab a bev and chug it.", done: false },
   { id: "pet", title: "Pet Aria", desc: "Aria is waiting by the window — go give some pets.", done: false },
   { id: "draw", title: "Draw on the whiteboard", desc: "Grab a marker off the whiteboard tray and draw something for everyone to see.", done: false },
-  { id: "basket", title: "Make a basket", desc: "Pick up the basketball and sink a shot in the hoop. Doable anytime.", done: false },
-  { id: "desk", title: "Raise the standing desk", desc: "Head over to the standing desk and raise it up. Doable anytime.", done: false },
+  { id: "basket", title: "Make a basket", desc: "Pick up the basketball and sink a shot in the hoop.", done: false },
+  { id: "desk", title: "Raise the standing desk", desc: "Head over to the standing desk and raise it up.", done: false },
   { id: "hof", title: "Check the Hall of Fame", desc: "Open the right side of the closet to visit the Hall of Fame.", done: false },
   { id: "sleep", title: "Go to sleep", desc: "Hop into bed and take a quick nap.", done: false },
   { id: "fan", title: "Pull the fan chain", desc: "Pull the chain hanging from the ceiling fan and see what happens.", done: false },
@@ -62,16 +63,18 @@ export const resetQuests = () => {
   emit();
 };
 
-/** Quests tied to always-available items (basketball, standing desk): required for the Hall of
- *  Fame, but completable in any order. Everything else completes strictly in list order. */
-const FREE_QUESTS: QuestId[] = ["basket", "desk"];
-const priorOrderedDone = (idx: number) => quests.slice(0, idx).every((q) => q.done || FREE_QUESTS.includes(q.id));
+/** The finale quests: each one waits until everything before it in the list is done, so the room
+ *  ends on the nap and the fan chain. Every other quest is free — doable in any order, whenever
+ *  the visitor stumbles onto it — though all of them are still required for the Hall of Fame. */
+const ORDERED_QUESTS: QuestId[] = ["sleep", "fan"];
+const isFree = (id: QuestId) => !ORDERED_QUESTS.includes(id);
+const priorAllDone = (list: Quest[], idx: number) => list.slice(0, idx).every((q) => q.done);
 
 export const completeQuest = (id: QuestId) => {
   const idx = quests.findIndex((q) => q.id === id);
   if (idx < 0 || quests[idx].done) return;
-  // ordered quests only check once everything before them (ignoring free quests) is done
-  if (!FREE_QUESTS.includes(id) && !priorOrderedDone(idx)) return;
+  // the finale quests only check once every quest ahead of them is done
+  if (!isFree(id) && !priorAllDone(quests, idx)) return;
   quests = quests.map((q) => (q.id === id ? { ...q, done: true } : q));
   emit();
   persist();
@@ -79,7 +82,8 @@ export const completeQuest = (id: QuestId) => {
   bump("quests");
   bump(`quest:${id}`);
   // all quests in one visit → into the Hall of Fame (the server snapshots the character)
-  if (quests.every((q) => q.done)) void claimHallOfFame();
+  // enshrined → the shades unlock becomes claimable, so ask right away rather than next load
+  if (quests.every((q) => q.done)) void claimHallOfFame().then(() => claimUnlocks());
 };
 
 export const isQuestDone = (id: QuestId) => !!quests.find((q) => q.id === id)?.done;
@@ -90,11 +94,11 @@ export const isQuestDone = (id: QuestId) => !!quests.find((q) => q.id === id)?.d
 export const availableIn = (list: Quest[], id: QuestId) => {
   const idx = list.findIndex((q) => q.id === id);
   if (idx < 0) return false;
-  return FREE_QUESTS.includes(id) || list[idx].done || list.slice(0, idx).every((q) => q.done || FREE_QUESTS.includes(q.id));
+  return isFree(id) || list[idx].done || priorAllDone(list, idx);
 };
 
-/** true when this quest's interaction should be offered: it's done, or it's the current one in order.
- *  Future quests stay hidden so the room unlocks sequentially (easter eggs bypass this). */
+/** true when this quest's interaction should be offered: it's free, done, or a finale quest whose
+ *  prerequisites are all finished (easter eggs bypass this). */
 export const questAvailable = (id: QuestId) => availableIn(quests, id);
 
 const subscribe = (l: () => void) => {

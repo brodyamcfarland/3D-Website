@@ -72,12 +72,9 @@ const flush = async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ clientId: getClientId(), inc }),
     });
-    if (res.ok) {
-      site = (await res.json()) as SiteStats;
-      loaded = true;
-      lastLoad = Date.now();
-      emit();
-    }
+    // The route answers { ok: true } — the optimistic numbers already on screen stand until the
+    // next GET, which is cheap because that response is CDN-cached.
+    if (!res.ok) return;
   } catch {
     /* offline — the optimistic numbers stand locally */
   }
@@ -95,7 +92,8 @@ export const bump = (key: CounterKey, n = 1) => {
   site = { ...site, counters: { ...site.counters, [key]: (site.counters[key] ?? 0) + n } };
   emit();
   pending[key] = (pending[key] ?? 0) + n;
-  if (!flushTimer) flushTimer = setTimeout(flush, 2000);
+  // batched loosely: a busy minute of pets, jumps and chat becomes ~12 writes, not 30
+  if (!flushTimer) flushTimer = setTimeout(flush, 5000);
 };
 
 /** One visit per tab session; also registers this device as a visitor. */

@@ -1,28 +1,187 @@
 import { ReactNode, useEffect, useState } from "react";
-import { TbCheck, TbPencil, TbSearch, TbUserPlus, TbX } from "react-icons/tb";
+import { TbCheck, TbLock, TbPencil, TbSearch, TbUserPlus, TbX } from "react-icons/tb";
+import { sendSkin } from "../lib/net";
 import { closeCharacterEditor, defaultSkin, getProfile, saveProfile, useEditingCharacter, useProfileStatus } from "../lib/profile";
-import { AvatarSkin, cleanName, HAT_COLORS, LEG_COLORS, NAME_MAX, PlayerProfile, SKIN_TONES, TOP_COLORS } from "../lib/profileShared";
+import {
+  AvatarSkin,
+  cleanName,
+  GARMENT_COLORS,
+  NAME_MAX,
+  PlayerProfile,
+  sanitizeSkin,
+  SKIN_TONES,
+  unlockedHats,
+  unlockedTops,
+} from "../lib/profileShared";
+import { type EarnedId, getUnlocks, isNewUnlock, markUnlockSeen, useUnlocks } from "../lib/unlocks";
 import { useQuality } from "../lib/quality";
 import { timeAgo } from "../lib/timeAgo";
 import AvatarPreview from "./AvatarPreview";
+import { FACE_ITEMS, HAT_ITEMS, LEG_ITEMS, TOP_ITEMS, type WardrobeItem } from "./wardrobeItems";
 
-const chip = (active: boolean) =>
-  `rounded-xl border px-2.5 py-1 text-xs transition ${active ? "border-[#4ec2e2] bg-[#4ec2e2]/20 text-white" : "border-white/15 text-gray-300 hover:bg-white/10"}`;
+/**
+ * One garment as a tappable sprite. 64px square — the old text chips were `px-2.5 py-1 text-xs`,
+ * well under a comfortable touch target.
+ */
+const ItemCard = <T extends string>({
+  item,
+  active,
+  color,
+  tone,
+  locked,
+  isNew,
+  onPick,
+}: {
+  item: WardrobeItem<T>;
+  active: boolean;
+  color: string;
+  tone: string;
+  locked: boolean;
+  isNew: boolean;
+  onPick: () => void;
+}) => (
+  <button
+    type="button"
+    // locked cards are still clickable: the tap is what asks "how do I get this?"
+    onClick={onPick}
+    title={locked ? item.hint : item.label}
+    aria-label={locked ? `${item.label} — ${item.hint ?? "locked"}` : item.label}
+    aria-pressed={active}
+    aria-disabled={locked}
+    // Locked and NEW never co-occur, so they share one banner slot along the top edge and the label
+    // keeps the bottom to itself — the ribbon used to sit on top of the item's name. The card is
+    // taller than it is wide so a banner plus a two-word name still has room to breathe.
+    className={`relative flex h-[4.75rem] w-16 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border transition ${
+      locked || isNew ? "pb-1.5 pt-3.5" : ""
+    } ${
+      active
+        ? "border-[#4ec2e2] bg-[#4ec2e2]/20"
+        : locked
+          ? "border-[#d4af37]/40 bg-[#d4af37]/5 hover:bg-[#d4af37]/15"
+          : isNew
+            ? "border-[#d4af37] bg-[#d4af37]/10 shadow-[0_0_14px_rgba(212,175,55,0.45)]"
+            : "border-white/15 hover:bg-white/10"
+    }`}
+  >
+    <span className={`h-8 w-8 shrink-0 ${locked ? "opacity-30" : ""}`}>
+      <item.Thumb color={item.fixedColor ? "#9aa3ad" : color} tone={tone} />
+    </span>
+    <span className={`mt-0.5 max-w-full truncate px-1 text-[9px] leading-tight ${locked ? "text-gray-500" : active ? "text-white" : "text-gray-400"}`}>
+      {item.label}
+    </span>
+    {/* the short version stamped on the item; the full sentence appears under the strip when tapped */}
+    {locked && (
+      <span className="absolute inset-x-0 top-0 flex items-center justify-center gap-0.5 bg-[#d4af37]/85 py-px text-[8px] font-bold leading-3 tracking-wider text-black">
+        <TbLock size={8} className="shrink-0" />
+        {item.ribbon ?? "LOCKED"}
+      </span>
+    )}
+    {/* a full-width banner, not a corner dot — the card clips overflow, which cropped the old badge
+        to a sliver */}
+    {!locked && isNew && (
+      <span className="absolute inset-x-0 top-0 animate-pulse bg-[#d4af37] py-px text-[9px] font-extrabold leading-3 tracking-widest text-black">NEW</span>
+    )}
+  </button>
+);
 
-/** Color picks always sit on their own row beneath the style buttons. */
-const Swatches = ({ colors, value, onPick }: { colors: readonly string[]; value: string; onPick: (c: string) => void }) => (
-  <div className="flex w-full flex-wrap gap-1.5 pt-1">
-    {colors.map((c) => (
-      <button
-        key={c}
-        aria-label="color"
-        onClick={() => onPick(c)}
-        className={`h-6 w-6 rounded-full border-2 transition ${value === c ? "scale-110 border-white" : "border-white/20 hover:border-white/60"}`}
-        style={{ backgroundColor: c }}
-      />
-    ))}
+/**
+ * The colour row. Identical markup for every slot — a garment with a fixed print just fades the row
+ * out instead of replacing it, so picking a colour (or a printed item) never resizes the section and
+ * shuffles everything below it out from under your thumb.
+ */
+const Swatches = ({ value, disabled, disabledLabel, onPick }: { value: string; disabled: boolean; disabledLabel?: string; onPick: (c: string) => void }) => (
+  <div className="relative mt-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1.5">
+    <div className={`grid grid-cols-8 gap-1.5 transition-opacity ${disabled ? "pointer-events-none opacity-50" : ""}`}>
+      {GARMENT_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-label={`colour ${c}`}
+          aria-pressed={!disabled && value === c}
+          disabled={disabled}
+          onClick={() => onPick(c)}
+          className={`h-5 w-5 rounded-full border-2 transition ${
+            !disabled && value === c ? "scale-110 border-white" : "border-white/20 hover:border-white/60"
+          }`}
+          style={{ backgroundColor: c }}
+        />
+      ))}
+    </div>
+    {/* the swatches stay put and just fade; this says why they're inert */}
+    {disabled && (
+      <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-semibold text-gray-200">{disabledLabel}</span>
+      </span>
+    )}
   </div>
 );
+
+/** A whole slot: the sprite strip plus its colour row. */
+const Slot = <T extends string>({
+  label,
+  items,
+  value,
+  color,
+  tone,
+  unlocked,
+  newIds,
+  onPick,
+  onColor,
+}: {
+  label: string;
+  items: WardrobeItem<T>[];
+  value: T;
+  color: string;
+  tone: string;
+  unlocked: readonly string[];
+  newIds: readonly string[];
+  onPick: (id: T) => void;
+  onColor: (c: string) => void;
+}) => {
+  const current = items.find((i) => i.id === value);
+  const isLocked = (item: WardrobeItem<T>) => !!item.locked && !unlocked.includes(item.id);
+  // Tapping a locked item explains what earns *that* item. Kept out of the way until asked for —
+  // the strip would otherwise carry a permanent banner for something you may not care about.
+  const [asked, setAsked] = useState<T | null>(null);
+  const lockedHint = items.find((i) => i.id === asked && isLocked(i))?.hint;
+  return (
+    <div className="mb-2.5">
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">{label}</p>
+      {/* horizontal strip: swipe on touch, wheel/drag on desktop */}
+      <div className="-mx-1 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1">
+        {items.map((item) => (
+          <ItemCard
+            key={item.id}
+            item={item}
+            active={value === item.id}
+            color={color}
+            tone={tone}
+            locked={isLocked(item)}
+            isNew={newIds.includes(item.id)}
+            onPick={() => {
+              if (isLocked(item)) return setAsked(item.id);
+              setAsked(null);
+              // wearing it is what retires the NEW badge
+              if (newIds.includes(item.id)) markUnlockSeen(item.id as EarnedId);
+              onPick(item.id);
+            }}
+          />
+        ))}
+      </div>
+      {lockedHint && (
+        <p className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-[#d4af37]/30 bg-[#d4af37]/10 px-2 py-1 text-[10px] font-semibold text-[#d4af37]">
+          <TbLock size={11} className="shrink-0" /> {lockedHint}
+        </p>
+      )}
+      <Swatches
+        value={color}
+        disabled={!!current?.fixedColor}
+        disabledLabel={`${current?.label ?? "This"} does not have colors`}
+        onPick={onColor}
+      />
+    </div>
+  );
+};
 
 // ---------- dev-only account picker (next dev only — the API 404s in production) ----------
 const IS_DEV = process.env.NODE_ENV === "development";
@@ -153,11 +312,21 @@ const CharacterGate = () => {
   const editing = useEditingCharacter();
   const { isTouch } = useQuality();
   const [name, setName] = useState(() => getProfile()?.name ?? "");
-  const [skin, setSkin] = useState<AvatarSkin>(() => getProfile()?.skin ?? defaultSkin());
+  // seeded through sanitizeSkin so a fit saved before an item was gated drops the locked pieces
+  // instead of wedging every future save into a 403
+  const [skin, setSkin] = useState<AvatarSkin>(() => sanitizeSkin(getProfile()?.skin ?? defaultSkin(), getUnlocks()));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [devAccounts, setDevAccounts] = useState<DevAccount[]>([]);
+  const unlocks = useUnlocks();
   const set = (patch: Partial<AvatarSkin>) => setSkin((s) => ({ ...s, ...patch }));
+
+  const [faceAsked, setFaceAsked] = useState<string | null>(null);
+  const faceHint = FACE_ITEMS.find((i) => i.id === faceAsked && !unlocks[i.id === "cig" ? "cig" : "shades"])?.hint;
+  const unlockedHatIds = unlockedHats(unlocks);
+  const unlockedTopIds = unlockedTops(unlocks);
+  // NEW clears per item as soon as you put it on (see lib/unlocks.ts)
+  const newIds = (["weenie", "jersey"] as const).filter(isNewUnlock);
 
   // dev only: offer the accounts already in the DB instead of forcing a fresh character
   useEffect(() => {
@@ -183,6 +352,8 @@ const CharacterGate = () => {
     const err = await saveProfile(cleanName(name)!, skin);
     setSaving(false);
     if (err) return setError(err);
+    // peers only saw the skin from the join packet, so tell the room about the new fit
+    sendSkin(skin);
     closeCharacterEditor();
     if (!isTouch) document.querySelector("canvas")?.requestPointerLock?.();
   };
@@ -233,70 +404,99 @@ const CharacterGate = () => {
           </Section>
 
           <Section label="Skin Tone">
-            <Swatches colors={SKIN_TONES} value={skin.tone} onPick={(tone) => set({ tone })} />
+            <div className="flex w-full flex-wrap gap-1.5">
+              {SKIN_TONES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`skin tone ${c}`}
+                  aria-pressed={skin.tone === c}
+                  onClick={() => set({ tone: c })}
+                  className={`h-7 w-7 rounded-full border-2 transition ${skin.tone === c ? "scale-110 border-white" : "border-white/20 hover:border-white/60"}`}
+                  style={{ backgroundColor: c }}
+                />
+              ))}
+            </div>
           </Section>
 
-          <Section label="Hat">
-            <button className={chip(skin.hat === "beanie")} onClick={() => set({ hat: "beanie" })}>
-              Beanie
-            </button>
-            <button className={chip(skin.hat === "chef")} onClick={() => set({ hat: "chef" })}>
-              Chef
-            </button>
-            <button className={chip(skin.hat === "batman")} onClick={() => set({ hat: "batman" })}>
-              Batman
-            </button>
-            <button className={chip(skin.hat === "none")} onClick={() => set({ hat: "none" })}>
-              No Hat
-            </button>
-            {/* the toque and the cowl have their own fixed colours */}
-            {skin.hat === "beanie" && <Swatches colors={HAT_COLORS} value={skin.hatColor} onPick={(hatColor) => set({ hatColor })} />}
-          </Section>
+          <Slot
+            label="Hat"
+            items={HAT_ITEMS}
+            value={skin.hat}
+            color={skin.hatColor}
+            tone={skin.tone}
+            unlocked={unlockedHatIds}
+            newIds={newIds}
+            onPick={(hat) => set({ hat })}
+            onColor={(hatColor) => set({ hatColor })}
+          />
 
-          <Section label="Face">
-            <button className={chip(skin.shades)} onClick={() => set({ shades: !skin.shades })}>
-              Meme Shades {skin.shades ? "On" : "Off"}
-            </button>
-          </Section>
+          {/* face accessories toggle independently, so this strip multi-selects instead of picking one —
+              except the two pairs of shades, which are one or the other */}
+          <div className="mb-2.5">
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-400">Face</p>
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+              {FACE_ITEMS.map((item) => {
+                // the cigarette comes from the "dave yo" button; both pairs of shades from the Hall of Fame
+                const need: EarnedId = item.id === "cig" ? "cig" : "shades";
+                const locked = !unlocks[need];
+                const on = item.id === "shades" ? skin.shades : item.id === "mini" ? !!skin.miniShades : !!skin.cig;
+                return (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    active={on}
+                    color={skin.topColor}
+                    tone={skin.tone}
+                    locked={locked}
+                    isNew={isNewUnlock(need)}
+                    onPick={() => {
+                      if (locked) return setFaceAsked(item.id);
+                      setFaceAsked(null);
+                      if (!on) markUnlockSeen(need);
+                      // putting one pair of shades on takes the other off — you get one or the other
+                      set(
+                        item.id === "shades"
+                          ? { shades: !skin.shades, miniShades: false }
+                          : item.id === "mini"
+                            ? { miniShades: !skin.miniShades, shades: false }
+                            : { cig: !skin.cig },
+                      );
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {faceHint && (
+              <p className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border border-[#d4af37]/30 bg-[#d4af37]/10 px-2 py-1 text-[10px] font-semibold text-[#d4af37]">
+                <TbLock size={11} className="shrink-0" /> {faceHint}
+              </p>
+            )}
+          </div>
 
-          <Section label="Shirt">
-            <button className={chip(skin.top === "tee")} onClick={() => set({ top: "tee" })}>
-              Tee
-            </button>
-            <button className={chip(skin.top === "hoodie")} onClick={() => set({ top: "hoodie" })}>
-              Hoodie
-            </button>
-            <button className={chip(skin.top === "deepv")} onClick={() => set({ top: "deepv" })}>
-              Deep V
-            </button>
-            <button className={chip(skin.top === "hawaiian")} onClick={() => set({ top: "hawaiian" })}>
-              Hawaiian
-            </button>
-            <button className={chip(skin.top === "bikini")} onClick={() => set({ top: "bikini" })}>
-              Bikini
-            </button>
-            {skin.top !== "hawaiian" && <Swatches colors={TOP_COLORS} value={skin.topColor} onPick={(topColor) => set({ topColor })} />}
-          </Section>
+          <Slot
+            label="Shirt"
+            items={TOP_ITEMS}
+            value={skin.top}
+            color={skin.topColor}
+            tone={skin.tone}
+            unlocked={unlockedTopIds}
+            newIds={newIds}
+            onPick={(top) => set({ top })}
+            onColor={(topColor) => set({ topColor })}
+          />
 
-          <Section label="Pants">
-            <button className={chip(skin.legs === "pants")} onClick={() => set({ legs: "pants" })}>
-              Pants
-            </button>
-            <button className={chip(skin.legs === "shorts")} onClick={() => set({ legs: "shorts" })}>
-              Short Shorts
-            </button>
-            <button className={chip(skin.legs === "baggy")} onClick={() => set({ legs: "baggy" })}>
-              Big Boys
-            </button>
-            <button className={chip(skin.legs === "beach")} onClick={() => set({ legs: "beach" })}>
-              Beach Boy
-            </button>
-            <button className={chip(skin.legs === "bikini")} onClick={() => set({ legs: "bikini" })}>
-              Bikini
-            </button>
-            {/* beach-boy shorts wear the hawaiian print, so there's no colour to pick */}
-            {skin.legs !== "beach" && <Swatches colors={LEG_COLORS} value={skin.legsColor} onPick={(legsColor) => set({ legsColor })} />}
-          </Section>
+          <Slot
+            label="Pants"
+            items={LEG_ITEMS}
+            value={skin.legs}
+            color={skin.legsColor}
+            tone={skin.tone}
+            unlocked={LEG_ITEMS.map((i) => i.id)}
+            newIds={newIds}
+            onPick={(legs) => set({ legs })}
+            onColor={(legsColor) => set({ legsColor })}
+          />
 
           {error && <p className="mb-1 mt-2 text-center text-xs text-red-400">{error}</p>}
           <button

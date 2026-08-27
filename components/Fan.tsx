@@ -9,7 +9,7 @@ import { preloadFanMusic, startFanMusic, stopFanMusic } from "../lib/fanMusic";
 import { playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
-import { completeQuest, questAvailable } from "../lib/quests";
+import { availableIn, completeQuest, questAvailable, useQuests } from "../lib/quests";
 import { ROOM, TRAP, TRAP_POS, WALL_H } from "./Room";
 import SkillsBalls from "./SkillsBalls";
 
@@ -109,14 +109,22 @@ const Fan = () => {
   const speed = useRef(3);
   const [on, setOn] = useState(true);
   const [balls, setBalls] = useState(false);
-  // fetch the party track once the room is up; leaving the room (page change) ends the party
+  // The track is 1.5 MB and the chain is the very last quest, so it is fetched only once this
+  // visitor can actually pull it — everyone else never spends the bytes. Howler queues a play
+  // issued mid-download anyway, so the worst case is a party that starts a beat late.
+  const quests = useQuests();
+  const chainReady = availableIn(quests, "fan");
   useEffect(() => {
-    preloadFanMusic();
-    return () => {
+    if (chainReady) preloadFanMusic();
+  }, [chainReady]);
+  // leaving the room (page change) ends the party
+  useEffect(
+    () => () => {
       stopFanMusic();
       setDiscoOn(false);
-    };
-  }, []);
+    },
+    [],
+  );
 
   useEffect(
     () =>
