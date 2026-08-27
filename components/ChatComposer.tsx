@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TbMessage } from "react-icons/tb";
+import { TbMessage, TbSend, TbX } from "react-icons/tb";
 import { input } from "../lib/input";
 import { netEnabled, sendChat, usePeers } from "../lib/net";
 import { getViewing, player } from "../lib/player";
@@ -25,6 +25,7 @@ const ChatComposer = () => {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [echo, setEcho] = useState<string | null>(null);
+  const [keyboard, setKeyboard] = useState(0); // px of viewport hidden by the on-screen keyboard
   const fieldRef = useRef<HTMLInputElement>(null);
 
   const close = useCallback(() => {
@@ -63,6 +64,22 @@ const ChatComposer = () => {
     if (open) fieldRef.current?.focus();
   }, [open]);
 
+  // How much of the viewport the on-screen keyboard is covering. Only measured while the composer
+  // is open, so there are no listeners running for the rest of the visit.
+  useEffect(() => {
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!open || !vv) return;
+    const measure = () => setKeyboard(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+    measure();
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+      setKeyboard(0);
+    };
+  }, [open]);
+
   useEffect(() => {
     openers.add(start);
     return () => {
@@ -97,7 +114,13 @@ const ChatComposer = () => {
   return (
     <>
       {(open || echo) && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center px-4">
+        <div
+          className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4"
+          // Ride above the on-screen keyboard. Mobile keyboards overlay the page rather than
+          // shrinking the layout viewport, so a plain `bottom-28` puts the field behind the keyboard
+          // and you type blind. visualViewport is the only thing that reports the covered height.
+          style={{ bottom: keyboard + (isTouch ? 16 : 112) }}
+        >
           {open ? (
             <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-white/10 bg-black/70 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md">
               <TbMessage size={16} className="shrink-0 text-[#4ec2e2]" />
@@ -114,10 +137,38 @@ const ChatComposer = () => {
                 }}
                 onKeyUp={(e) => e.stopPropagation()}
                 onChange={(e) => setText(e.target.value)}
-                onBlur={close}
+                // On a phone, dismissing the keyboard blurs the field — closing there would bin the
+                // draft, so touch keeps it open and closes through the explicit buttons instead.
+                onBlur={isTouch ? undefined : close}
                 className="w-full bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
               />
               <span className="shrink-0 text-[10px] tabular-nums text-gray-500">{CHAT_MAX - text.length}</span>
+              {isTouch && (
+                <>
+                  {/* preventDefault keeps focus in the field, so the tap can't blur-and-close first */}
+                  <button
+                    aria-label="Send"
+                    disabled={!text.trim()}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      submit();
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4ec2e2]/25 text-[#4ec2e2] transition active:bg-[#4ec2e2]/50 disabled:opacity-30"
+                  >
+                    <TbSend size={16} />
+                  </button>
+                  <button
+                    aria-label="Close chat"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      close();
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-white/10"
+                  >
+                    <TbX size={16} />
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="rounded-2xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-gray-300 backdrop-blur-md">{echo}</div>
