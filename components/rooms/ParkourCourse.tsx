@@ -32,7 +32,12 @@ import { LEFT_WING } from "../../lib/arcade";
 const PAD = 26; // start / finish pad, wide enough to land on from a bad angle
 /** Lava is everything below this, inside the footprint. */
 const LAVA_Y = 4;
-const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0 + 4, LEFT_WING.x1 - 4], z: [LEFT_WING.z0 + 4, LEFT_WING.z1 - 4] };
+/**
+ * The pit. Deliberately NOT the whole wing: it stops short of the door side, which leaves a strip of
+ * solid floor for the start pad to stand on. The first version covered the wing edge to edge, so the
+ * pad sat inside the kill volume and every run failed on the frame it began.
+ */
+const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0 + 4, -140], z: [LEFT_WING.z0 + 4, 232] };
 
 interface Pad3 {
   p: [number, number, number];
@@ -44,21 +49,42 @@ interface Plat {
   s: [number, number];
 }
 
-const START: Pad3 = { p: [-232, 2, 232] };
-const FINISH: Pad3 = { p: [-166, 38, 92] };
+/** On solid ground at the wing's mouth, straight ahead as you turn left out of the doorway — you
+ *  walk to the run rather than hunting for it. Its top sits above LAVA_Y regardless, so the kill
+ *  test cannot fire while you are standing on it. */
+const START: Pad3 = { p: [-200, 6, 238] };
+
+/**
+ * The tower. Rather than list eighteen platforms by hand, they are generated as a spiral: it climbs
+ * evenly, it turns constantly so the run never settles into a rhythm you stop reading, and the
+ * numbers stay honest because the chord is computed rather than eyeballed.
+ *
+ * RISE is 12 because that is what the jump affords. Rising 12 of a 17-unit apex leaves 0.545s above
+ * the target — 79 units of travel at a sprint — so a 68-unit chord lands with margin. At +14 the
+ * budget collapses to 61 and the tower becomes a coin flip; see the table in the commit that added
+ * this. The spiral's radius then follows from the chord: 2R sin(dTheta/2) = 68.
+ */
+const TOWER = { cx: -230, cz: 150, r: 72, count: 18, rise: 12, y0: 12, theta0: Math.PI / 2, dTheta: 0.984 };
+
+const spiralAt = (i: number): [number, number, number] => [
+  TOWER.cx + TOWER.r * Math.cos(TOWER.theta0 + i * TOWER.dTheta),
+  TOWER.y0 + i * TOWER.rise,
+  TOWER.cz + TOWER.r * Math.sin(TOWER.theta0 + i * TOWER.dTheta),
+];
+
+/** The summit: a wide pad in the middle of the spiral, one more jump up from the last step. */
+const FINISH: Pad3 = { p: [TOWER.cx, TOWER.y0 + TOWER.count * TOWER.rise, TOWER.cz] };
 
 /**
  * Hand-placed, and the line deliberately turns: a straight run of even gaps is a rhythm you stop
  * reading after the third one. Gaps grow 55 -> 78 as it climbs, so the run gets harder without ever
  * asking for a jump that has not already been made once.
  */
-const PLATFORMS: Plat[] = [
-  { p: [-232, 8, 170], s: [30, 30] },
-  { p: [-290, 14, 124], s: [28, 28] },
-  { p: [-226, 20, 88], s: [26, 26] },
-  { p: [-296, 26, 60], s: [26, 26] },
-  { p: [-222, 32, 62], s: [24, 24] },
-];
+const PLATFORMS: Plat[] = Array.from({ length: TOWER.count }, (_, i) => ({
+  p: spiralAt(i),
+  // they shrink as you climb: the first few are a landing you cannot miss, the last are a target
+  s: [Math.round(30 - (i / TOWER.count) * 10), Math.round(30 - (i / TOWER.count) * 10)] as [number, number],
+}));
 
 const NEON = "#ff8a3d";
 const PLAT_TOP = "#2a2438";

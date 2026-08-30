@@ -38,6 +38,11 @@ export const STEM_Z0 = -380;
 
 export const ARCADE_WALL_H = 190;
 
+/** The left wing is a shaft, not a room: the lava tower spirals up to 228, so its ceiling has to
+ *  clear that with headroom to spare. Only that wing is this tall — the rest of the hall stays at
+ *  ARCADE_WALL_H, which is why the ceiling is built from boxes per region rather than one plane. */
+export const TOWER_H = 300;
+
 /** How high the overhead lights hang. Fixed rather than tied to the ceiling: the hall is tall so the
  *  space above you reads as cavernous, but light thrown from 190 units up (10 m) would reach the
  *  floor as a rumour. These hang on pendants at roughly warehouse height instead. */

@@ -26,6 +26,16 @@ const IDLE: Snapshot = { game: null, state: "idle", result: null, beatBest: fals
 let snap: Snapshot = IDLE;
 let startedAt = 0;
 
+/** How long an end-of-run card stays up before the HUD clears itself. A wipeout is bad news you
+ *  have already seen — it goes quickly. A finish carries a number worth reading, so it lingers. */
+const FAIL_SHOW_MS = 2600;
+const DONE_SHOW_MS = 6500;
+let clearTimer: ReturnType<typeof setTimeout> | null = null;
+const clearLater = (ms: number) => {
+  if (clearTimer) clearTimeout(clearTimer);
+  clearTimer = setTimeout(resetRun, ms);
+};
+
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
@@ -42,6 +52,8 @@ export const getRun = () => snap;
 export const elapsed = () => (snap.state === "running" ? performance.now() - startedAt : snap.result ?? 0);
 
 export const startRun = (game: ArcadeGame) => {
+  if (clearTimer) clearTimeout(clearTimer);
+  clearTimer = null;
   startedAt = performance.now();
   snap = { game, state: "running", result: null, beatBest: false };
   emit();
@@ -56,6 +68,7 @@ export const finishRun = (best: number | undefined) => {
   recordArcadeScore(snap.game, ms);
   snap = { game: snap.game, state: "done", result: ms, beatBest };
   emit();
+  clearLater(DONE_SHOW_MS);
 };
 
 /** Fell in the lava, left the ramp, ran out of course. Nothing is submitted. */
@@ -63,10 +76,13 @@ export const failRun = () => {
   if (snap.state !== "running") return;
   snap = { game: snap.game, state: "failed", result: null, beatBest: false };
   emit();
+  clearLater(FAIL_SHOW_MS);
 };
 
 /** Back to nothing — called when you step on a start pad again, and on leaving the room. */
 export const resetRun = () => {
+  if (clearTimer) clearTimeout(clearTimer);
+  clearTimer = null;
   if (snap.state === "idle") return;
   snap = IDLE;
   emit();

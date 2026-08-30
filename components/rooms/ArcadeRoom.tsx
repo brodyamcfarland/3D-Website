@@ -1,6 +1,7 @@
 import { useBox, usePlane } from "@react-three/cannon";
 import { Mesh } from "three";
 import Door from "../Door";
+import GamePoster, { type PosterSpec } from "./GamePoster";
 import ParkourCourse from "./ParkourCourse";
 import {
   ARCADE_DOOR_X,
@@ -11,6 +12,7 @@ import {
   CROSS_Z1,
   STEM_HALF_X,
   STEM_Z0,
+  TOWER_H,
 } from "../../lib/arcade";
 import { GROUND_MAT } from "../../lib/collision";
 import type { RoomProps } from "../../lib/rooms";
@@ -38,8 +40,16 @@ const CEIL = "#15101f";
 const TRIM = "#3a2f5c";
 const WALL_T = 4;
 
-/** Half-width of the opening left for the door in the near wall (slab 25 wide plus its jambs). */
-const DOOR_GAP = 16;
+/** The opening left for the door in the near wall. Sized to the frame and no larger: the slab is
+ *  25 x 47, its jambs put the casing's outer edge at +/-14.9, and the head casing tops out at 50.
+ *  Any slack here reads as a gap of daylight around a closed door. */
+const DOOR_GAP = 15; // half-width
+const DOOR_OPEN_H = 50;
+
+/** The tower shaft: the left wing, from the crossbar's far end to the stem's left wall. */
+const TOWER_W = CROSS_HALF_X - STEM_HALF_X;
+const TOWER_CX = -(CROSS_HALF_X + STEM_HALF_X) / 2;
+const CEIL_T = 2;
 
 const CROSS_W = CROSS_HALF_X * 2;
 const CROSS_D = CROSS_Z1 - CROSS_Z0;
@@ -88,6 +98,17 @@ const WallBox = ({ position, args }: { position: [number, number, number]; args:
   );
 };
 
+/** A lower ceiling, under the shaft's cap. A box because it has to stop somewhere. */
+const CeilBox = ({ position, args }: { position: [number, number, number]; args: [number, number, number] }) => {
+  const [ref] = useBox<Mesh>(() => ({ type: "Static", position, args, material: GROUND_MAT }));
+  return (
+    <mesh ref={ref}>
+      <boxGeometry args={args} />
+      <meshStandardMaterial color={CEIL} roughness={0.85} />
+    </mesh>
+  );
+};
+
 /** A neon strip. Emissive and unlit, so it holds its colour whatever the room is doing. */
 const Strip = ({
   position,
@@ -106,6 +127,50 @@ const Strip = ({
   </mesh>
 );
 
+/**
+ * One board per wing, planted where you arrive rather than hung on a distant wall. Two of these
+ * describe games that are not built yet — which is deliberate: the sign is what tells you the wing
+ * is a wing rather than an empty corner, and the rules do not change when the game lands.
+ */
+const PARKOUR_POSTER: PosterSpec = {
+  title: "LAVA RUN",
+  tagline: "climb the tower, don't fall",
+  steps: [
+    "Stand on the blue pad and press E to start the clock.",
+    "Sprint. The gaps need a run-up — a standing jump will not reach.",
+    "Follow the spiral up. Eighteen steps to the summit.",
+    "Touch the lava and the run is over. Walk back to the pad.",
+  ],
+  scoring: "FASTEST TIME TO THE TOP",
+  accent: "#ff8a3d",
+};
+
+const RANGE_POSTER: PosterSpec = {
+  title: "BOW RANGE",
+  tagline: "coming soon",
+  steps: [
+    "Take the bow from the rack at the shooting line.",
+    "Hold to draw. The longer the draw, the flatter the arrow.",
+    "Release to loose. Arrows drop over distance — aim high for the far targets.",
+    "Rings score more toward the centre. Sixty seconds a round.",
+  ],
+  scoring: "HIGHEST SCORE IN A ROUND",
+  accent: "#7cff6a",
+};
+
+const SURF_POSTER: PosterSpec = {
+  title: "SURF",
+  tagline: "coming soon",
+  steps: [
+    "Drop onto the ramp from the platform at the top.",
+    "The ramps are frictionless — you will not stop, so do not try.",
+    "Hold a strafe key and turn into it. That is what builds speed.",
+    "Fall off and you restart from the top.",
+  ],
+  scoring: "FASTEST TIME DOWN",
+  accent: "#48f0ff",
+};
+
 const ArcadeRoom = (_props: RoomProps) => (
   <>
     {/* ---------- floor and ceiling ----------
@@ -115,17 +180,15 @@ const ArcadeRoom = (_props: RoomProps) => (
       <planeGeometry args={[STEM_W, STEM_D]} />
       <meshStandardMaterial color={FLOOR} roughness={0.85} />
     </mesh>
-    <Bound
-      position={[0, ARCADE_WALL_H, 0]}
-      rotation={[Math.PI / 2, 0, 0]}
-      size={[CROSS_W, CROSS_D]}
-      color={CEIL}
-      panelAt={[0, ARCADE_WALL_H, CROSS_CZ]}
-    />
-    <mesh position={[0, ARCADE_WALL_H - 0.01, STEM_CZ]} rotation={[Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[STEM_W, STEM_D]} />
-      <meshStandardMaterial color={CEIL} roughness={0.85} />
-    </mesh>
+    {/* Ceilings are per region, because the left wing is a shaft. One infinite plane cannot be tall
+        over the tower and low everywhere else, so the ultimate cap is a plane at TOWER_H and the
+        lower ceilings are boxes under it. */}
+    <Bound position={[0, TOWER_H, 0]} rotation={[Math.PI / 2, 0, 0]} size={[TOWER_W, CROSS_D]} color={CEIL} panelAt={[TOWER_CX, TOWER_H, CROSS_CZ]} />
+    <CeilBox position={[(STEM_HALF_X + CROSS_HALF_X) / 2 - STEM_HALF_X, ARCADE_WALL_H, CROSS_CZ]} args={[CROSS_HALF_X + STEM_HALF_X, CEIL_T, CROSS_D]} />
+    <CeilBox position={[0, ARCADE_WALL_H, STEM_CZ]} args={[STEM_W, CEIL_T, STEM_D]} />
+    {/* the shaft's open side, above the crossbar's ceiling — otherwise you climb out of the tower
+        and step onto the roof of the room next door */}
+    <WallBox position={[-STEM_HALF_X, (ARCADE_WALL_H + TOWER_H) / 2, CROSS_CZ]} args={[WALL_T, TOWER_H - ARCADE_WALL_H, CROSS_D]} />
 
     {/* ---------- outer walls (planes) ---------- */}
     {/* near wall, with the door: drawn as two panels either side of the opening */}
@@ -140,9 +203,9 @@ const ArcadeRoom = (_props: RoomProps) => (
       <planeGeometry args={[CROSS_HALF_X - DOOR_GAP, ARCADE_WALL_H]} />
       <meshStandardMaterial color={WALL} roughness={0.85} />
     </mesh>
-    {/* lintel over the doorway */}
-    <mesh position={[0, ARCADE_WALL_H / 2 + 30, CROSS_Z1]} rotation={[0, Math.PI, 0]}>
-      <planeGeometry args={[DOOR_GAP * 2, ARCADE_WALL_H - 60]} />
+    {/* lintel: fills the wall from the top of the head casing to the ceiling */}
+    <mesh position={[0, (DOOR_OPEN_H + ARCADE_WALL_H) / 2, CROSS_Z1]} rotation={[0, Math.PI, 0]}>
+      <planeGeometry args={[DOOR_GAP * 2, ARCADE_WALL_H - DOOR_OPEN_H]} />
       <meshStandardMaterial color={WALL} roughness={0.85} />
     </mesh>
 
@@ -172,13 +235,16 @@ const ArcadeRoom = (_props: RoomProps) => (
 
     {/* ---------- partial walls (boxes — a plane here would seal a wing) ---------- */}
     {/* the crossbar's back wall, left and right of the stem's mouth */}
-    {[-1, 1].map((s) => (
-      <WallBox
-        key={`back${s}`}
-        position={[(s * (CROSS_HALF_X + STEM_HALF_X)) / 2, ARCADE_WALL_H / 2, CROSS_Z0]}
-        args={[CROSS_HALF_X - STEM_HALF_X, ARCADE_WALL_H, WALL_T]}
-      />
-    ))}
+    {[-1, 1].map((s) => {
+      const h = s < 0 ? TOWER_H : ARCADE_WALL_H; // the left one closes the tower shaft, so it is taller
+      return (
+        <WallBox
+          key={`back${s}`}
+          position={[(s * (CROSS_HALF_X + STEM_HALF_X)) / 2, h / 2, CROSS_Z0]}
+          args={[CROSS_HALF_X - STEM_HALF_X, h, WALL_T]}
+        />
+      );
+    })}
     {/* the stem's two sides */}
     {[-1, 1].map((s) => (
       <WallBox key={`stem${s}`} position={[s * STEM_HALF_X, ARCADE_WALL_H / 2, STEM_CZ]} args={[WALL_T, ARCADE_WALL_H, STEM_D]} />
@@ -240,12 +306,23 @@ const ArcadeRoom = (_props: RoomProps) => (
     <Strip position={[0, 2, STEM_Z0 + 0.6]} args={[STEM_W, 1.2, 0.5]} color="#48f0ff" />
 
     {/* ceiling trim over the crossbar, so the hall has a top edge instead of fading out */}
-    <mesh position={[0, ARCADE_WALL_H - 1, CROSS_CZ]}>
-      <boxGeometry args={[CROSS_W - 2, 0.8, CROSS_D - 2]} />
+    <mesh position={[(CROSS_HALF_X - STEM_HALF_X) / 2, ARCADE_WALL_H - 1, CROSS_CZ]}>
+      <boxGeometry args={[CROSS_HALF_X + STEM_HALF_X - 2, 0.8, CROSS_D - 2]} />
       <meshStandardMaterial color={TRIM} roughness={0.7} />
     </mesh>
 
     <ParkourCourse />
+
+    {/* ---------- signage ----------
+        One board at the mouth of each wing, angled toward someone walking in from the door. */}
+    <GamePoster position={[-165, 0, 232]} rotationY={0.5} spec={PARKOUR_POSTER} />
+    <GamePoster position={[165, 0, 232]} rotationY={-0.5} spec={RANGE_POSTER} />
+    <GamePoster position={[-96, 0, 62]} rotationY={0.9} spec={SURF_POSTER} />
+
+    {/* light up the shaft, so the top of the tower is not a climb into the dark */}
+    {[120, 200, 268].map((y) => (
+      <pointLight key={y} position={[TOWER_CX, y, CROSS_CZ]} intensity={700} distance={320} decay={1} color="#ffb27a" />
+    ))}
 
     <Door
       name="bedroom_door"
