@@ -9,7 +9,7 @@ import { cursor } from "../lib/desk";
 import { getSettings, useSettings } from "../lib/settings";
 import { beginCharge, chargeLevel, input, playerPos, playerView, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
-import { canRecallBall, getViewing, player, setViewing, viewTarget } from "../lib/player";
+import { canRecallBall, getViewing, player, respawn, setViewing, viewTarget } from "../lib/player";
 import { useProfile } from "../lib/profile";
 import { DEFAULT_SKIN, wearsMiniShades } from "../lib/profileShared";
 import { recordBasket } from "../lib/score";
@@ -645,6 +645,26 @@ const Player = ({ setLoading }: Props) => {
   // automatic gl.render in place — only a priority above 0 takes rendering over.
   useFrame((state, dt) => {
     const cam = state.camera;
+
+    // A game asked to put us somewhere (lib/player.ts). Taken at the top of the frame so the rest of
+    // this callback runs against the new position rather than the one we just left, and the vertical
+    // state is cleared with it — otherwise you arrive still carrying the fall that killed you.
+    if (respawn.to) {
+      const [rx, ry, rz] = respawn.to;
+      respawn.to = null;
+      body.wakeUp();
+      body.position.set(rx, ry, rz);
+      body.velocity.set(0, 0, 0);
+      pos.current.set(rx, ry, rz);
+      vel.current.set(0, 0, 0);
+      playerPos.copy(pos.current);
+      vyCmd.current = 0;
+      probe.current = 0;
+      airT.current = 0;
+      sinceJump.current = 99;
+      jumpBuf.current = 99;
+      camY.current = ry - PLAYER_R + EYE;
+    }
 
     // look (ignored while viewing a screen; the camera is driven to the view target instead)
     if (getViewing()) {

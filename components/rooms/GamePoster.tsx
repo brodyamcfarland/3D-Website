@@ -110,9 +110,12 @@ const GamePoster = ({ position, rotationY = 0, spec }: { position: [number, numb
   if (!tex) return null;
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* two legs and a plinth */}
+      {/* Two legs and a plinth. The legs stand OUTSIDE the board's width and behind it: inside, they
+          crossed the artwork, and the board's backward lean put its top face behind them so they
+          punched through the top third of the text. Framing the board is also simply what a sign
+          stand looks like. */}
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[(s * W) / 2.6, H / 2 - 2, 0]}>
+        <mesh key={s} position={[s * (W / 2 + 1.8), H / 2 - 2, -1.2]}>
           <boxGeometry args={[1.6, H + 4, 1.6]} />
           <meshStandardMaterial color="#241d38" roughness={0.6} metalness={0.3} />
         </mesh>
@@ -128,7 +131,7 @@ const GamePoster = ({ position, rotationY = 0, spec }: { position: [number, numb
           <boxGeometry args={[W + 2.4, H + 2.4, 1]} />
           <meshStandardMaterial color="#141018" roughness={0.5} metalness={0.2} />
         </mesh>
-        <mesh position={[0, 0, 0.06]}>
+        <mesh position={[0, 0, 0.14]}>
           <planeGeometry args={[W, H]} />
           <meshStandardMaterial map={tex} emissive="#ffffff" emissiveMap={tex} emissiveIntensity={0.9} toneMapped={false} roughness={0.35} />
         </mesh>

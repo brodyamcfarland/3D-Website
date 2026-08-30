@@ -26,6 +26,19 @@ export const player = {
   throwPhone: null as null | ((start: [number, number, number], vel: [number, number, number]) => void),
 };
 
+/**
+ * A one-shot respawn request. Set it and the Player picks it up on its next frame, moves the body
+ * and clears it.
+ *
+ * A request rather than a direct call because only the Player owns its physics body — the arcade's
+ * games are in a different chunk entirely and have no handle on it. Surf will want the same thing
+ * when it lands, which is why this is not parkour-specific.
+ */
+export const respawn = { to: null as null | [number, number, number] };
+export const requestRespawn = (x: number, y: number, z: number) => {
+  respawn.to = [x, y, z];
+};
+
 /** How long after a throw before the ball may be called back — long enough to watch the shot land. */
 export const RECALL_DELAY = 5000;
 

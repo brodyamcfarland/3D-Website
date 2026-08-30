@@ -224,6 +224,23 @@ const ArcadeRoom = (_props: RoomProps) => (
       color={WALL}
       panelAt={[CROSS_HALF_X, ARCADE_WALL_H / 2, CROSS_CZ]}
     />
+    {/* The shaft's upper walls. The physics up here is already closed — the crossbar's left end and
+        the near wall are infinite planes, and the boxes handle the rest — but the visible panels
+        stop at ARCADE_WALL_H, so without these you look straight out of the tower above 190. */}
+    <mesh position={[TOWER_CX, (ARCADE_WALL_H + TOWER_H) / 2, CROSS_Z1]} rotation={[0, Math.PI, 0]}>
+      <planeGeometry args={[TOWER_W, TOWER_H - ARCADE_WALL_H]} />
+      <meshStandardMaterial color={WALL} roughness={0.85} />
+    </mesh>
+    <mesh position={[-CROSS_HALF_X, (ARCADE_WALL_H + TOWER_H) / 2, CROSS_CZ]} rotation={[0, Math.PI / 2, 0]}>
+      <planeGeometry args={[CROSS_D, TOWER_H - ARCADE_WALL_H]} />
+      <meshStandardMaterial color={WALL} roughness={0.85} />
+    </mesh>
+    {/* and the inner face of the divider, seen from inside the shaft */}
+    <mesh position={[-STEM_HALF_X - WALL_T / 2 - 0.1, (ARCADE_WALL_H + TOWER_H) / 2, CROSS_CZ]} rotation={[0, -Math.PI / 2, 0]}>
+      <planeGeometry args={[CROSS_D, TOWER_H - ARCADE_WALL_H]} />
+      <meshStandardMaterial color={WALL} roughness={0.85} />
+    </mesh>
+
     {/* the stem's far end */}
     <Bound
       position={[0, ARCADE_WALL_H / 2, STEM_Z0]}
@@ -315,7 +332,7 @@ const ArcadeRoom = (_props: RoomProps) => (
 
     {/* ---------- signage ----------
         One board at the mouth of each wing, angled toward someone walking in from the door. */}
-    <GamePoster position={[-96, 0, 186]} rotationY={0.7} spec={PARKOUR_POSTER} />
+    <GamePoster position={[-126, 0, 192]} rotationY={0.35} spec={PARKOUR_POSTER} />
     <GamePoster position={[165, 0, 232]} rotationY={-0.5} spec={RANGE_POSTER} />
     <GamePoster position={[-96, 0, 62]} rotationY={0.9} spec={SURF_POSTER} />
 

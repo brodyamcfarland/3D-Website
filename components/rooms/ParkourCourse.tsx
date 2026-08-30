@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Mesh, Vector3 } from "three";
 import { playerPos } from "../../lib/input";
 import { registerInteractable } from "../../lib/interact";
+import { requestRespawn } from "../../lib/player";
 import { getArcadeMine } from "../../lib/arcadeScore";
 import { failRun, finishRun, getRun, resetRun, startRun } from "../../lib/arcadeRun";
 import { playSfx } from "../../lib/sfx";
@@ -33,11 +34,12 @@ const PAD = 26; // start / finish pad, wide enough to land on from a bad angle
 /** Lava is everything below this, inside the footprint. */
 const LAVA_Y = 4;
 /**
- * The pit. Deliberately NOT the whole wing: it stops short of the door side, which leaves a strip of
- * solid floor for the start pad to stand on. The first version covered the wing edge to edge, so the
- * pad sat inside the kill volume and every run failed on the frame it began.
+ * The pit. It fills the wing wall to wall, and stops only on the x axis — that strip of solid floor
+ * along the inner edge is what the start pad stands on, and what keeps the kill test quiet while you
+ * are standing on it. (The first version stopped short on z as well, back when the pad sat on that
+ * edge; the pad has since moved, so the pit now reaches the near wall as it should.)
  */
-const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0 + 4, -140], z: [LEFT_WING.z0 + 4, 232] };
+const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0 + 4, -140], z: [LEFT_WING.z0 + 4, LEFT_WING.z1 - 4] };
 
 interface Pad3 {
   p: [number, number, number];
@@ -188,6 +190,9 @@ const ParkourCourse = () => {
     if (overCourse && feet < LAVA_Y) {
       failRun();
       playSfx("trapdoor"); // there is no failure sound; the trapdoor drop is the closest thing
+      // Straight back to the pad. Otherwise a wipeout drops you on the floor at the bottom of the
+      // pit and the punishment for missing a jump is a long walk out of the lava.
+      requestRespawn(START.p[0], START.p[1] + PLAYER_R + 2, START.p[2]);
       return;
     }
 
