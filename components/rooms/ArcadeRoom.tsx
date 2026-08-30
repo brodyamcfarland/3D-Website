@@ -175,7 +175,16 @@ const ArcadeRoom = (_props: RoomProps) => (
   <>
     {/* ---------- floor and ceiling ----------
         One plane each does the physics for the whole T; the visible surfaces are two rectangles. */}
-    <Bound position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]} size={[CROSS_W, CROSS_D]} color={FLOOR} panelAt={[0, 0, CROSS_CZ]} />
+    {/* The physics floor is one infinite plane under the whole T, but the VISIBLE floor stops at the
+        stem's wall line: everything left of that is the lava wing, and its floor is the lava. Two
+        stacked planes would be a sheet hanging over a floor, which is exactly what it looked like. */}
+    <Bound
+      position={[0, 0, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      size={[CROSS_HALF_X + STEM_HALF_X, CROSS_D]}
+      color={FLOOR}
+      panelAt={[(CROSS_HALF_X - STEM_HALF_X) / 2, 0, CROSS_CZ]}
+    />
     <mesh position={[0, 0.01, STEM_CZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[STEM_W, STEM_D]} />
       <meshStandardMaterial color={FLOOR} roughness={0.85} />
@@ -332,8 +341,10 @@ const ArcadeRoom = (_props: RoomProps) => (
 
     {/* ---------- signage ----------
         One board at the mouth of each wing, angled toward someone walking in from the door. */}
-    <GamePoster position={[-126, 0, 192]} rotationY={0.35} spec={PARKOUR_POSTER} />
-    <GamePoster position={[165, 0, 232]} rotationY={-0.5} spec={RANGE_POSTER} />
+    {/* aimed at the start pad it describes, which sits almost straight -z of it */}
+    <GamePoster position={[-104, 0, 186]} rotationY={-2.92} spec={PARKOUR_POSTER} />
+    {/* turned inward, back toward the door you came in by */}
+    <GamePoster position={[165, 0, 232]} rotationY={-1.44} spec={RANGE_POSTER} />
     <GamePoster position={[-96, 0, 62]} rotationY={0.9} spec={SURF_POSTER} />
 
     {/* light up the shaft, so the top of the tower is not a climb into the dark */}

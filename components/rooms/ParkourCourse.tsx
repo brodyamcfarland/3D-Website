@@ -31,15 +31,19 @@ import { LEFT_WING } from "../../lib/arcade";
  */
 
 const PAD = 26; // start / finish pad, wide enough to land on from a bad angle
-/** Lava is everything below this, inside the footprint. */
-const LAVA_Y = 4;
+/** Lava is everything below this, inside the footprint. Just above the surface itself, so you die as
+ *  you touch it rather than a stride before. */
+const LAVA_Y = 3;
 /**
- * The pit. It fills the wing wall to wall, and stops only on the x axis — that strip of solid floor
- * along the inner edge is what the start pad stands on, and what keeps the kill test quiet while you
- * are standing on it. (The first version stopped short on z as well, back when the pad sat on that
- * edge; the pad has since moved, so the pit now reaches the near wall as it should.)
+ * The pit IS the wing: the whole left arm of the T, wall to wall, and the arcade's own floor panel
+ * stops at its edge rather than running underneath (see ArcadeRoom). There is no dark floor around
+ * the lava because there is no floor there at all — the lava is the ground.
+ *
+ * The start pad therefore sits just outside, on the crossbar proper, which is what keeps the kill
+ * test quiet while you stand on it. The boundary at x = -130 is the stem's wall line extended, so
+ * the pit reads as occupying the arm rather than stopping at an arbitrary place.
  */
-const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0 + 4, -140], z: [LEFT_WING.z0 + 4, LEFT_WING.z1 - 4] };
+const LAVA: { x: [number, number]; z: [number, number] } = { x: [LEFT_WING.x0, LEFT_WING.x1], z: [LEFT_WING.z0, LEFT_WING.z1] };
 
 interface Pad3 {
   p: [number, number, number];
@@ -60,7 +64,7 @@ interface Plat {
  * the stem's own z range), so this stands on open floor. The pit stops at x = -140, which is what
  * keeps the kill test from firing while you are standing here.
  */
-const START: Pad3 = { p: [-118, 6, 150] };
+const START: Pad3 = { p: [-112, 6, 150] };
 
 /**
  * The tower. Rather than list eighteen platforms by hand, they are generated as a spiral: it climbs
@@ -181,20 +185,24 @@ const ParkourCourse = () => {
   );
 
   useFrame(() => {
-    if (getRun().state !== "running") return;
     const feet = playerPos.y - PLAYER_R;
+    const inPit = playerPos.x > LAVA.x[0] && playerPos.x < LAVA.x[1] && playerPos.z > LAVA.z[0] && playerPos.z < LAVA.z[1];
 
-    if (!armed.current && !inPad(playerPos.x, playerPos.z, START.p, PAD / 2 + 4)) armed.current = true;
-
-    const overCourse = playerPos.x > LAVA.x[0] && playerPos.x < LAVA.x[1] && playerPos.z > LAVA.z[0] && playerPos.z < LAVA.z[1];
-    if (overCourse && feet < LAVA_Y) {
-      failRun();
+    // Touching the lava puts you on the start pad, run or no run. It is the floor of the whole wing,
+    // so without this you could simply stand in it between attempts — and the one place the game
+    // says you must never be would be the one place with no consequence.
+    if (inPit && feet < LAVA_Y) {
       playSfx("trapdoor"); // there is no failure sound; the trapdoor drop is the closest thing
-      // Straight back to the pad. Otherwise a wipeout drops you on the floor at the bottom of the
-      // pit and the punishment for missing a jump is a long walk out of the lava.
+      failRun(); // a no-op unless a run was actually going
+      // Player consumes this at the top of its next frame (it runs at priority -1), so by the time
+      // this callback runs again playerPos is already on the pad and this cannot fire twice.
       requestRespawn(START.p[0], START.p[1] + PLAYER_R + 2, START.p[2]);
       return;
     }
+
+    if (getRun().state !== "running") return;
+
+    if (!armed.current && !inPad(playerPos.x, playerPos.z, START.p, PAD / 2 + 4)) armed.current = true;
 
     if (armed.current && inPad(playerPos.x, playerPos.z, FINISH.p, PAD / 2) && feet < FINISH.p[1] + 4) {
       finishRun(getArcadeMine().parkour);
@@ -211,13 +219,22 @@ const ParkourCourse = () => {
   return (
     <group>
       {/* the lava: emissive, and no collider — the room's own floor already stops you */}
-      <mesh position={[cx, LAVA_Y - 2, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Flush with the floor. It used to be drawn at LAVA_Y - 2, which floated it two units up and
+          left the arcade's own floor visible underneath — so it read as a sheet hanging over the
+          ground rather than a pool in it. The 0.06 is just enough to beat z-fighting. */}
+      <mesh position={[cx, 0.04, cz]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[LAVA.x[1] - LAVA.x[0], LAVA.z[1] - LAVA.z[0]]} />
         <meshStandardMaterial color="#ff3c14" emissive="#ff5a1e" emissiveIntensity={1.4} toneMapped={false} roughness={0.4} />
       </mesh>
       {/* glow off the pit, so the platforms sit in light rather than silhouette */}
       <pointLight position={[-230, 30, 190]} intensity={380} distance={230} decay={1} color="#ff6a2a" />
       <pointLight position={[-250, 30, 80]} intensity={380} distance={230} decay={1} color="#ff6a2a" />
+
+      {/* the pit's open edge, where it meets the crossbar floor — the other three sides are walls */}
+      <mesh position={[LAVA.x[1], 0.5, cz]}>
+        <boxGeometry args={[1.2, 1, LAVA.z[1] - LAVA.z[0]]} />
+        <meshStandardMaterial color="#ff8a3d" emissive="#ff8a3d" emissiveIntensity={1.6} toneMapped={false} />
+      </mesh>
 
       <Pad p={START.p} color="#48f0ff" />
       <Pad p={FINISH.p} color="#7cff6a" />
