@@ -2,7 +2,7 @@ import { useSphere } from "@react-three/cannon";
 import { useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRouter } from "next/router";
-import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { Dispatch, SetStateAction, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from "three";
 import { type ActionKind, setHudActions, shortLabel } from "../lib/action";
 import { cursor } from "../lib/desk";
@@ -27,7 +27,7 @@ import { GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, PLAYER_R } from ".
 import { DESK_MOUSE, PHONE_SCALE } from "../lib/desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import PhoneModel from "./PhoneModel";
-import { DOOR_X, HALF } from "../lib/bedroom";
+import { getRoom, ROOMS, useRoom } from "../lib/rooms";
 import { GROUND_MAT } from "./Room";
 
 interface Props {
@@ -78,7 +78,6 @@ const phoneOff = new Vector3();
 const tmpBall = new Vector3();
 const ZERO = new Vector3(); // the recall arc is positional, so peers get no velocity to extrapolate along
 
-const SPAWN: [number, number, number] = [DOOR_X, PLAYER_R, HALF - 22]; // just inside the bedroom door
 
 let lastStride = 0; // footstep tracker (a step at each half leg-swing cycle)
 
@@ -343,14 +342,14 @@ const Player = ({ setLoading }: Props) => {
   const [bodyRef, body] = useSphere<Group>(() => ({
     mass: 70,
     args: [PLAYER_R],
-    position: SPAWN,
+    position: ROOMS[getRoom()].spawn,
     fixedRotation: true,
     linearDamping: 0,
     material: GROUND_MAT,
     collisionFilterGroup: GROUP_PLAYER,
     collisionFilterMask: GROUP_WORLD,
   }));
-  const pos = useRef(new Vector3(...SPAWN));
+  const pos = useRef(new Vector3(...ROOMS[getRoom()].spawn));
   const vel = useRef(new Vector3());
   useEffect(() => body.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [body]);
   useEffect(() => body.velocity.subscribe((v) => vel.current.set(v[0], v[1], v[2])), [body]);
@@ -366,9 +365,39 @@ const Player = ({ setLoading }: Props) => {
   const airT = useRef(0); // seconds since we last stood on something
   const sinceJump = useRef(99); // seconds since the last jump left the ground
   const jumpBuf = useRef(99); // seconds since jump was pressed; a press keeps for JUMP_BUFFER
-  const camY = useRef(SPAWN[1] - PLAYER_R + EYE); // smoothed eye height (see the camera block in the frame loop)
+  const camY = useRef(ROOMS[getRoom()].spawn[1] - PLAYER_R + EYE); // smoothed eye height (see the camera block in the frame loop)
   const probe = useRef(0); // trailing average of the commanded y velocity, PROBE_LAG behind (see the frame loop)
   const viewBlend = useRef(0);
+
+  // ---------- arriving in a room ----------
+  // This body is created once and outlives every room in the building: it owns the camera, the input
+  // listeners, the pointer lock and the socket, so a room change teleports it rather than making a
+  // new one. useLayoutEffect and declared after useSphere, so cannon's own addBodies layout effect
+  // has already run by the time we push a position at it.
+  //
+  // On first mount this moves the body to the spawn it was constructed at, which is a deliberate
+  // no-op — cheaper than a "have we mounted yet" ref.
+  const { room } = useRoom();
+  useLayoutEffect(() => {
+    const def = ROOMS[room];
+    body.wakeUp();
+    body.position.set(...def.spawn);
+    body.velocity.set(0, 0, 0);
+    pos.current.set(...def.spawn);
+    vel.current.set(0, 0, 0);
+    playerPos.copy(pos.current); // anything reading it this frame must not see the room you left
+    yaw.current = def.yaw;
+    pitch.current = 0;
+    // vertical state is ours, not the world's — carry none of the old room's fall into the new one
+    vyCmd.current = 0;
+    probe.current = 0;
+    airT.current = 0;
+    sinceJump.current = 99;
+    jumpBuf.current = 99;
+    camY.current = def.spawn[1] - PLAYER_R + EYE;
+    viewBlend.current = 0;
+  }, [room, body]);
+
   const hand = useRef<Object3D>(null);
   const leftHand = useRef<Object3D>(null);
   const leftHandWorld = (out: Vector3) => (leftHand.current ? leftHand.current.getWorldPosition(out) : out.copy(pos.current));

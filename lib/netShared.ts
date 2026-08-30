@@ -50,6 +50,25 @@ export interface PeerInfo {
   s: AvatarSkin;
 }
 
+// ---------- rooms ----------
+/**
+ * Every room a client may dial, and therefore every Durable Object this worker will ever create.
+ *
+ * It lives in the wire module rather than in lib/rooms.ts because a room id is *addressing*: the
+ * worker has to validate against exactly the list the client picks from, and lib/rooms.ts imports
+ * React and three. It is deliberately not a field on any message either — the socket already
+ * implies the room, so putting it in the frame would cost bytes on every packet to say something
+ * the connection already said.
+ *
+ * The validation on the worker side is the load-bearing part: idFromName() will mint a Durable
+ * Object for any string at all, each with its own storage and its own daily budget, so an
+ * unvalidated name is an unbounded number of billable objects for anyone who can reach the URL.
+ */
+export const ROOM_IDS = ["bedroom", "arcade"] as const;
+export type RoomId = (typeof ROOM_IDS)[number];
+export const DEFAULT_ROOM: RoomId = "bedroom";
+export const isRoomId = (v: unknown): v is RoomId => typeof v === "string" && (ROOM_IDS as readonly string[]).includes(v);
+
 // ---------- chat ----------
 /** Longest chat message. Bubbles are read at a glance across a room, not scrolled. */
 export const CHAT_MAX = 80;

@@ -4,6 +4,8 @@ import { getClientId } from "./clientId";
 import { getProfile } from "./profile";
 import type { AvatarSkin } from "./profileShared";
 import {
+  DEFAULT_ROOM,
+  type RoomId,
   CHAT_BURST,
   CHAT_LOG_MAX,
   CHAT_LOG_MS,
@@ -51,6 +53,10 @@ export const ROOM_URL = process.env.NEXT_PUBLIC_ROOM_URL || DEFAULT_ROOM_URL;
  *  reconnect backoff, and the game simply stays single-player. */
 export const netEnabled = () => !!ROOM_URL && !ROOM_URL.includes("CHANGEME");
 
+/** Which room this client is dialling. Only ever changed through setNetRoom(), which hangs up first. */
+let netRoom: RoomId = DEFAULT_ROOM;
+const roomUrl = () => `${ROOM_URL}?r=${netRoom}`;
+
 // ---------- transport seam ----------
 // Everything below talks to this interface, so moving off Cloudflare (to Ably, Supabase
 // Realtime, a plain ws server, …) means writing one more implementation and nothing else.
@@ -63,7 +69,7 @@ export interface TransportFactory {
 }
 
 const webSocketTransport: TransportFactory = ({ onMessage, onOpen, onClose }) => {
-  const ws = new WebSocket(ROOM_URL);
+  const ws = new WebSocket(roomUrl());
   let closed = false;
   ws.onopen = onOpen;
   ws.onmessage = (e) => {
@@ -148,7 +154,8 @@ export const peerList = () => snapshot;
 
 /** Dev diagnostics: why am I not seeing anyone? Read by the dev-only HUD badge. */
 export const netStatus = () => ({
-  url: ROOM_URL,
+  url: roomUrl(),
+  room: netRoom,
   connecting,
   open: !!transport,
   joined,
@@ -511,6 +518,27 @@ export const startNet = () => {
   if (!netEnabled()) return;
   lastActivity = performance.now();
   connect();
+};
+
+/**
+ * Point the client at a different room.
+ *
+ * A hard hangup and redial, not a hot swap, and it has to be: the peer index `i` is only unique
+ * within one Durable Object's lifetime, so a stale peer map would render strangers from the other
+ * room, and ball ownership is that object's state. teardown() already clears everything that is
+ * per-room (peers, myIndex, ballOwner, remoteBall.valid, joined).
+ */
+export const setNetRoom = (id: RoomId) => {
+  if (id === netRoom) return;
+  netRoom = id;
+  const wasUp = !!transport || connecting;
+  teardown();
+  // The outbound dedupe is per-room too. flagsFor() only ever returns 0..15, so -1 guarantees the
+  // first packet in the new room goes out even if you happen to have spawned near where you left.
+  last.flags = -1;
+  retryAt = 0;
+  retries = 0;
+  if (wasUp) connect();
 };
 
 export const stopNet = () => {

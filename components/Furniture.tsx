@@ -15,7 +15,7 @@ import { timeAgo } from "../lib/timeAgo";
 import { playerPos } from "../lib/input";
 import { AvatarFigure, NamePlate } from "./avatarPieces";
 import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds } from "../lib/whiteboardShared";
-import { DOOR_X, HALF, WALL_H } from "../lib/bedroom";
+import { DOOR_W, DOOR_X, HALF, WALL_H } from "../lib/bedroom";
 
 /**
  * Bedroom furniture along the near wall (+z), to the left of the entry door:
@@ -26,7 +26,8 @@ const WALL_Z = HALF; // near wall plane
 
 // ---------- mini fridge (black, hip height, door opens with E when you stand near it) ----------
 const FRIDGE: [number, number, number] = [11, 18, 11]; // w, h, d — 18 ≈ 1 m
-const FRIDGE_X = DOOR_X - 14 - FRIDGE[0] / 2 - 2; // door is 25 wide; leave a small gap
+// centred in the gap between the whiteboard frame (ends at x = 33) and the near edge of the door slab
+const FRIDGE_X = (33 + (DOOR_X - DOOR_W / 2)) / 2;
 const FRIDGE_Z = WALL_Z - FRIDGE[2] / 2 - 1;
 const USE_DIST = 30;
 const DOOR_OPEN = -1.9; // radians, hinge on the right edge, swings toward the room
@@ -628,7 +629,7 @@ const SkateRack = () => (
 // ---------- whiteboard on the near wall, between the hoop and the fridge ----------
 const WB_W = 50;
 const WB_H = 26;
-const WB_X = 7; // hoop backboard ends ~-27, fridge starts ~43
+const WB_X = 7; // hoop backboard ends ~-27, fridge starts ~39.75
 const WB_Y = 32; // centre height (above fridge height)
 
 // The board canvas, strokes and persistence live in lib/whiteboard.ts; grab a marker

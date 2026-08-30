@@ -1,10 +1,20 @@
 /// <reference types="@cloudflare/workers-types" />
 export { Room } from "./room";
 
+import { DEFAULT_ROOM, isRoomId } from "../../lib/netShared";
+
 /**
- * Entry worker: the only job is to hand a websocket upgrade to the one Room object.
- * Everything lives in a single room named "bedroom" — there is one bedroom in this portfolio,
- * so there is one Durable Object. (If it ever needs instancing, name the room per shard here.)
+ * Entry worker: the only job is to hand a websocket upgrade to the right Room object.
+ *
+ * One Durable Object per room, named by the ?r= parameter. The building has a bedroom and an
+ * arcade, and they are separate objects on purpose: peer indices are only unique within one
+ * object's lifetime and ball ownership is that object's state, so people in different rooms
+ * genuinely cannot see or collide with each other.
+ *
+ * The name is validated against the shared allowlist rather than passed through, and that check is
+ * the load-bearing line in this file: idFromName() will mint an object for ANY string, each with
+ * its own storage and its own daily message budget, so an unvalidated name would be an unbounded
+ * number of billable objects for anyone who can reach this URL.
  */
 
 interface Env {
@@ -42,7 +52,10 @@ const worker = {
     // being used as free infrastructure by anyone who finds the URL.
     if (!allowed(env, req.headers.get("Origin"))) return new Response("forbidden", { status: 403 });
 
-    const id = env.ROOM.idFromName("bedroom");
+    const r = url.searchParams.get("r") ?? DEFAULT_ROOM;
+    if (!isRoomId(r)) return new Response("bad room", { status: 400 });
+
+    const id = env.ROOM.idFromName(r);
     return env.ROOM.get(id).fetch(req);
   },
 };

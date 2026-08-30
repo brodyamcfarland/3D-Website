@@ -54,6 +54,7 @@ import { useInducted } from "../lib/hof";
 import { netEnabled, netStatus } from "../lib/net";
 import { loadProfile, openCharacterEditor, useEditingCharacter, useProfile, useProfileStatus } from "../lib/profile";
 import { useQuality } from "../lib/quality";
+import { ROOM_FADE_MS, useRoom, useRoomFeatures } from "../lib/rooms";
 import { clearEarned, useJustEarned } from "../lib/unlocks";
 import { availableIn, type QuestId, resetQuests, useQuests } from "../lib/quests";
 import AvatarFace from "./AvatarFace";
@@ -394,6 +395,7 @@ const Compass = () => {
 
 const Controls = () => {
   const [open, toggle] = useToggle("controls", true);
+  const { ball } = useRoomFeatures(); // the cheat sheet should not teach keys this room has no use for
   return (
     <div className={`pointer-events-auto absolute bottom-4 left-4 z-10 text-[11px] md:text-xs ${card}`}>
       <button onClick={toggle} className="flex w-full items-center justify-between gap-4 px-3 py-2 text-gray-200 hover:bg-white/5">
@@ -408,7 +410,7 @@ const Controls = () => {
           <Hint icon={TbMouse} keys={["mouse"]} label="look" />
           <Hint icon={TbHandClick} keys={["hold click"]} label="shoot / throw" />
           <Hint icon={TbHandFinger} keys={["E"]} label="use" />
-          <Hint icon={TbRefresh} keys={["R"]} label="call the ball back" />
+          {ball && <Hint icon={TbRefresh} keys={["R"]} label="call the ball back" />}
           <Hint icon={TbMessage} keys={["enter"]} label="chat" />
           <Hint icon={TbRun} keys={["shift"]} label="sprint" />
           <Hint icon={TbArrowDown} keys={["C"]} label="crouch" />
@@ -566,6 +568,8 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
 /** Everything that sits on top of the canvas: name, nav, quest log, power meter, help, touch controls, loader. */
 const Hud = ({ loading }: Props) => {
   const { isTouch } = useQuality();
+  const { dark: swapping } = useRoom();
+  const features = useRoomFeatures();
   const { active, progress } = useProgress();
   const router = useRouter();
   const { asleep, night } = useDayNight();
@@ -620,8 +624,8 @@ const Hud = ({ loading }: Props) => {
               <p className="truncate text-xs font-semibold leading-tight tracking-wide md:text-base">{me.name}</p>
             </div>
           )}
-          <QuestLog compact={isTouch} />
-          {IS_DEV && <DevResetQuests />}
+          {features.quests && <QuestLog compact={isTouch} />}
+          {features.quests && IS_DEV && <DevResetQuests />}
         </div>
         <nav className={`pointer-events-auto flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 p-1 text-xs md:text-sm sm:gap-1 ${card}`}>
           {navLinks.map((l) => {
@@ -688,7 +692,7 @@ const Hud = ({ loading }: Props) => {
         </nav>
       </header>
 
-      {uiOn && !gateOpen && !viewing && <Compass />}
+      {features.quests && uiOn && !gateOpen && !viewing && <Compass />}
 
       {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
       {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}
@@ -729,6 +733,15 @@ const Hud = ({ loading }: Props) => {
       <div
         className="pointer-events-none absolute inset-0 z-30 bg-black transition-opacity ease-in-out"
         style={{ opacity: asleep ? 1 : 0, transitionDuration: `${SLEEP_FADE_MS}ms` }}
+      />
+
+      {/* Room swap. Its own overlay rather than the sleep fade above, for two reasons: the nap owns
+          that one and the two can legitimately be up at once (walk to the arcade with the lights
+          out), and this one lifts on an event — the new room finished compiling — rather than on a
+          timer. Deliberately silent, with no spinner: a door should not look like a page load. */}
+      <div
+        className="pointer-events-none absolute inset-0 z-30 bg-black transition-opacity ease-in-out"
+        style={{ opacity: swapping ? 1 : 0, transitionDuration: `${ROOM_FADE_MS}ms` }}
       />
 
       {/* crosshair */}
