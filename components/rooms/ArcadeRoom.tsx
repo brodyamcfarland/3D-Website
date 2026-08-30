@@ -341,9 +341,11 @@ const ArcadeRoom = (_props: RoomProps) => (
 
     {/* ---------- signage ----------
         One board at the mouth of each wing, angled toward someone walking in from the door. */}
-    {/* aimed at the start pad it describes, which sits almost straight -z of it */}
-    <GamePoster position={[-104, 0, 186]} rotationY={-2.92} spec={PARKOUR_POSTER} />
-    {/* turned inward, back toward the door you came in by */}
+    {/* The two wing boards are mirrors of each other: each stands perpendicular to its wing, facing
+        inward across the T and turned a little toward the door, so you read them head-on as you
+        walk in. Turned side-on like this a board barely reaches in x, which is what lets this one
+        stand right at the lava's edge without overhanging it. */}
+    <GamePoster position={[-104, 0, 200]} rotationY={1.44} spec={PARKOUR_POSTER} />
     <GamePoster position={[165, 0, 232]} rotationY={-1.44} spec={RANGE_POSTER} />
     <GamePoster position={[-96, 0, 62]} rotationY={0.9} spec={SURF_POSTER} />
 
