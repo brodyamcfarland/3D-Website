@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CanvasTexture, Group, Mesh, MeshStandardMaterial, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from "three";
 import { DOOR_W, DOOR_X, HALF, ROOM, TRAP, TRAP_POS, WALL_H } from "../lib/bedroom";
+import { GROUND_MAT } from "../lib/collision";
 import { playerPos } from "../lib/input";
 import { registerInteractable } from "../lib/interact";
 import { getViewing, player, startAction } from "../lib/player";
@@ -36,15 +37,6 @@ const CROWN = 3.5; // crown molding height
 const WALL_COLOR = "#bcd3e6"; // light blue
 const TRIM_COLOR = "#f4eee4";
 const CEILING_COLOR = "#ffffff";
-
-/**
- * Contact material shared by the room's surfaces and the player body. Cannon only honours a body's own
- * friction / restitution when *both* bodies in a contact carry a material, so tagging these two — and
- * nothing else — leaves every other pair (the ball on the floor, above all) on the world's bouncy default.
- * Zero restitution is what keeps standing still perfectly still: the small downward pull the player's
- * ground check leans on the floor came back as a rebound every step, i.e. as a pixel of shimmer.
- */
-export const GROUND_MAT = { friction: 0, restitution: 0 };
 
 // ---------- floor / ceiling / walls ----------
 const Floor = () => {

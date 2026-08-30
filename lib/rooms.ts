@@ -4,7 +4,7 @@ import { setNetRoom } from "./net";
 import { input } from "./input";
 import { getViewing, player, setViewing } from "./player";
 import { DOOR_X, HALF } from "./bedroom";
-import { ARCADE_DOOR_X, ARCADE_HALF, ARCADE_SPAWN_INSET } from "./arcade";
+import { ARCADE_DOOR_X, ARCADE_SPAWN_INSET, CROSS_Z1 } from "./arcade";
 import { PLAYER_R } from "./collision";
 
 export type { RoomId };
@@ -55,10 +55,14 @@ export interface RoomDef {
   load: () => Promise<unknown>;
   /** the room's whole 3-D subtree, in its own chunk */
   Scene: LazyExoticComponent<ComponentType<RoomProps>>;
+  /** optional DOM overlay for this room — a run clock, a score readout — mounted inside the shared
+   *  Hud and shipped in the room's own chunk, so the bedroom never downloads the arcade's UI. */
+  Hud?: LazyExoticComponent<ComponentType>;
 }
 
 const bedroomChunk = () => import("../components/rooms/BedroomRoom");
 const arcadeChunk = () => import("../components/rooms/ArcadeRoom");
+const arcadeHudChunk = () => import("../components/rooms/ArcadeHud");
 
 export const ROOMS: Record<RoomId, RoomDef> = {
   bedroom: {
@@ -76,12 +80,13 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     id: "arcade",
     name: "Arcade",
     // just inside the door home, the same offset the bedroom's spawn uses from its own door
-    spawn: [ARCADE_DOOR_X, PLAYER_R, ARCADE_HALF - ARCADE_SPAWN_INSET],
+    spawn: [ARCADE_DOOR_X, PLAYER_R, CROSS_Z1 - ARCADE_SPAWN_INSET],
     yaw: 0,
     background: "#07060d",
     features: { quests: false, ball: false, desk: false, screens: false },
     load: arcadeChunk,
     Scene: lazy(arcadeChunk),
+    Hud: lazy(arcadeHudChunk),
   },
 };
 

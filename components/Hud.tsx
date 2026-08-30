@@ -1,7 +1,7 @@
 import { useProgress } from "@react-three/drei";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { IconType } from "react-icons";
 import {
   TbArrowDown,
@@ -54,7 +54,7 @@ import { useInducted } from "../lib/hof";
 import { netEnabled, netStatus } from "../lib/net";
 import { loadProfile, openCharacterEditor, useEditingCharacter, useProfile, useProfileStatus } from "../lib/profile";
 import { useQuality } from "../lib/quality";
-import { ROOM_FADE_MS, useRoom, useRoomFeatures } from "../lib/rooms";
+import { ROOM_FADE_MS, ROOMS, useRoom, useRoomFeatures } from "../lib/rooms";
 import { clearEarned, useJustEarned } from "../lib/unlocks";
 import { availableIn, type QuestId, resetQuests, useQuests } from "../lib/quests";
 import AvatarFace from "./AvatarFace";
@@ -568,8 +568,9 @@ const ProjectsPanel = ({ onClose }: { onClose: () => void }) => {
 /** Everything that sits on top of the canvas: name, nav, quest log, power meter, help, touch controls, loader. */
 const Hud = ({ loading }: Props) => {
   const { isTouch } = useQuality();
-  const { dark: swapping } = useRoom();
+  const { room, dark: swapping } = useRoom();
   const features = useRoomFeatures();
+  const RoomHud = ROOMS[room].Hud;
   const { active, progress } = useProgress();
   const router = useRouter();
   const { asleep, night } = useDayNight();
@@ -693,6 +694,14 @@ const Hud = ({ loading }: Props) => {
       </header>
 
       {features.quests && uiOn && !gateOpen && !viewing && <Compass />}
+
+      {/* whatever this room wants on screen that the shell knows nothing about — the arcade's run
+          clock, for instance. Its own chunk, so the bedroom never pays for it. */}
+      {RoomHud && !gateOpen && (
+        <Suspense fallback={null}>
+          <RoomHud />
+        </Suspense>
+      )}
 
       {viewing === "laptop" && <ProjectsPanel onClose={() => setViewing(null)} />}
       {viewing === "whiteboard" && <WhiteboardPanel onClose={() => setViewing(null)} />}

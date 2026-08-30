@@ -23,12 +23,11 @@ import { playBounce, playFootstep, playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
 import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
-import { GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, PLAYER_R } from "../lib/collision";
+import { GROUND_MAT, GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, PLAYER_R } from "../lib/collision";
 import { DESK_MOUSE, PHONE_SCALE } from "../lib/desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import PhoneModel from "./PhoneModel";
 import { getRoom, ROOMS, useRoom } from "../lib/rooms";
-import { GROUND_MAT } from "./Room";
 
 interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;

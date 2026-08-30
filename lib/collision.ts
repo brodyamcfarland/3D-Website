@@ -14,6 +14,19 @@ export const GROUP_PLAYER = 2;
 export const GROUP_BALL = 4;
 export const GROUP_REMOTE = 8;
 
+/**
+ * Contact material shared by a room's surfaces and the player body. Cannon only honours a body's own
+ * friction / restitution when *both* bodies in a contact carry a material, so tagging these two — and
+ * nothing else — leaves every other pair (the ball on the floor, above all) on the world's bouncy default.
+ * Zero restitution is what keeps standing still perfectly still: the small downward pull the player's
+ * ground check leans on the floor came back as a rebound every step, i.e. as a pixel of shimmer.
+ *
+ * Every room's floor and walls want this. It lived in Room.tsx, which meant Player — mounted in the
+ * shell, above the room split — imported the whole bedroom to read it, and the arcade, which could not
+ * import it without pulling the bedroom in behind it, went without and shimmered.
+ */
+export const GROUND_MAT = { friction: 0, restitution: 0 };
+
 /** Player physics sphere radius. The eye sits EYE above the floor, not above this. */
 export const PLAYER_R = 10;
 export const BALL_R = 3.5;
