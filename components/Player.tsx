@@ -10,6 +10,7 @@ import { getSettings, useSettings } from "../lib/settings";
 import { beginCharge, chargeLevel, input, playerPos, playerView, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
 import { canRecallBall, getViewing, player, respawn, setViewing, viewTarget } from "../lib/player";
+import { AIR_ACCEL, AIR_WISH, movement } from "../lib/movement";
 import { useProfile } from "../lib/profile";
 import { DEFAULT_SKIN, wearsMiniShades } from "../lib/profileShared";
 import { recordBasket } from "../lib/score";
@@ -37,6 +38,8 @@ const EYE = 29; // eye height above the floor
 const WALK = 80;
 /** World gravity magnitude, in units/s². Scene.tsx feeds it to the physics world; the jump integrates against it. */
 export const GRAVITY = 120;
+/** Player body mass. Impulses are mass x delta-v, so surf's steering needs it. */
+const MASS = 70;
 const JUMP = 64; // ~17 units of hop: clears the low furniture, tuned against GRAVITY
 const JUMP_CUT = 2; // extra gravity once jump is released on the way up — tap for a hop, hold for the full arc
 const CUT_AFTER = 0.12; // ...but never sooner than this, so a quick tap (or the phone's jump button) still jumps properly
@@ -339,7 +342,7 @@ const Player = ({ setLoading }: Props) => {
 
   // ---------- player body ----------
   const [bodyRef, body] = useSphere<Group>(() => ({
-    mass: 70,
+    mass: MASS,
     args: [PLAYER_R],
     position: ROOMS[getRoom()].spawn,
     fixedRotation: true,
@@ -690,6 +693,55 @@ const Player = ({ setLoading }: Props) => {
     // crouch: ease the eye (and the avatar) down
     crouchAmt.current += ((input.crouch ? 1 : 0) - crouchAmt.current) * Math.min(1, dt * 10);
     const drop = crouchAmt.current * CROUCH_DROP;
+    // ---------- surf ----------
+    // On the ramps the physics engine owns the body and we only steer. Everything below this block —
+    // the hand-integrated y axis, the ground probe, the jump — is skipped, because all of it exists
+    // to take the world's own motion away from the player, and surf is entirely the world's motion.
+    //
+    // Steering is Source's air-accelerate: you may only ADD speed along the direction you are asking
+    // for, never overwrite what you already have. That is what preserves the ramp's push from frame
+    // to frame, and it is why turning into a strafe accelerates you along the slope.
+    //
+    // An impulse, not a velocity write: the reported velocity is a frame stale, so writing it back
+    // would cancel the gravity cannon applied during the step and leave you hanging on the ramp.
+    if (movement.mode === "surf") {
+      const moving2 = !frozen && (f !== 0 || r !== 0);
+      if (moving2) {
+        const wx = (-sin * f + cos * r) / len;
+        const wz = (-cos * f - sin * r) / len;
+        const along = vel.current.x * wx + vel.current.z * wz;
+        const add = AIR_WISH - along;
+        if (add > 0) {
+          const a = Math.min(AIR_ACCEL * AIR_WISH * dt, add);
+          body.wakeUp();
+          body.applyImpulse([wx * a * MASS, 0, wz * a * MASS], [0, 0, 0]);
+        }
+      }
+      input.jump = false; // no jumping off a ramp; the run is the ride
+      swing.current *= 0.9;
+      throwAnim.current = Math.max(0, throwAnim.current - dt * 4);
+      const ps = pos.current;
+      playerPos.copy(ps);
+      playerView.yaw = yaw.current;
+      if (netEnabled() && player.started) {
+        if (!netBooted.current) {
+          netBooted.current = true;
+          startNet();
+        }
+        sendState(ps, yaw.current, flagsFor(true, false, false, true));
+      }
+      camY.current = ps.y - PLAYER_R + EYE - drop;
+      cam.position.set(ps.x, camY.current, ps.z);
+      cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
+      if (avatar.current) {
+        avatar.current.position.set(ps.x, ps.y - PLAYER_R - drop, ps.z);
+        avatar.current.rotation.y = yaw.current;
+      }
+      setHudActions(null, "", false);
+      setPrompt(null);
+      return;
+    }
+
     // ---------- vertical ----------
     // The y axis is ours, not the physics world's. Reading the body's own velocity back and writing it
     // out again made the arc depend on the frame rate (the worker reports a frame late, so gravity got

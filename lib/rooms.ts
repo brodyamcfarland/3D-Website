@@ -4,7 +4,7 @@ import { setNetRoom } from "./net";
 import { input } from "./input";
 import { getViewing, player, setViewing } from "./player";
 import { DOOR_X, HALF } from "./bedroom";
-import { ARCADE_DOOR_X, ARCADE_SPAWN_INSET, CROSS_Z1 } from "./arcade";
+import { ARCADE_DOOR_X, ARCADE_SPAWN_INSET, ARM_Z1 } from "./arcade";
 import { PLAYER_R } from "./collision";
 
 export type { RoomId };
@@ -80,7 +80,7 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     id: "arcade",
     name: "Arcade",
     // just inside the door home, the same offset the bedroom's spawn uses from its own door
-    spawn: [ARCADE_DOOR_X, PLAYER_R, CROSS_Z1 - ARCADE_SPAWN_INSET],
+    spawn: [ARCADE_DOOR_X, PLAYER_R, ARM_Z1 - ARCADE_SPAWN_INSET],
     yaw: 0,
     background: "#07060d",
     features: { quests: false, ball: false, desk: false, screens: false },

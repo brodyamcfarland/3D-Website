@@ -95,11 +95,35 @@ const FINISH: Pad3 = { p: [TOWER.cx, TOWER.y0 + TOWER.count * TOWER.rise, TOWER.
  * reading after the third one. Gaps grow 55 -> 78 as it climbs, so the run gets harder without ever
  * asking for a jump that has not already been made once.
  */
-const PLATFORMS: Plat[] = Array.from({ length: TOWER.count }, (_, i) => ({
-  p: spiralAt(i),
-  // they shrink as you climb: the first few are a landing you cannot miss, the last are a target
-  s: [Math.round(30 - (i / TOWER.count) * 10), Math.round(30 - (i / TOWER.count) * 10)] as [number, number],
-}));
+/**
+ * Shapes, so the climb is not eighteen identical squares.
+ *
+ * The cycle mixes squares with planks laid across the path and planks laid along it, and everything
+ * shrinks as you climb. The one rule is the SHORT side: whatever the shape, the narrow dimension
+ * never drops below MIN_LAND, because the chord is 68 and the jump is aimed by eye — a beam you
+ * have to land on lengthways is a different game, and not a better one.
+ */
+const MIN_LAND = 15;
+const SHAPES: [number, number][] = [
+  [32, 32],
+  [40, 19],
+  [22, 22],
+  [19, 40],
+  [28, 28],
+  [36, 20],
+  [24, 24],
+  [20, 34],
+];
+
+const PLATFORMS: Plat[] = Array.from({ length: TOWER.count }, (_, i) => {
+  const [w, d] = SHAPES[i % SHAPES.length];
+  // taper to 70% of the listed size by the summit, then hold the short side at a landable width
+  const k = 1 - (i / (TOWER.count - 1)) * 0.3;
+  return {
+    p: spiralAt(i),
+    s: [Math.max(MIN_LAND, Math.round(w * k)), Math.max(MIN_LAND, Math.round(d * k))] as [number, number],
+  };
+});
 
 const NEON = "#ff8a3d";
 const PLAT_TOP = "#2a2438";
