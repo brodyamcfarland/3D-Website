@@ -315,7 +315,7 @@ const ArcadeRoom = (_props: RoomProps) => (
 
     {/* ---------- signage ----------
         One board at the mouth of each wing, angled toward someone walking in from the door. */}
-    <GamePoster position={[-165, 0, 232]} rotationY={0.5} spec={PARKOUR_POSTER} />
+    <GamePoster position={[-96, 0, 186]} rotationY={0.7} spec={PARKOUR_POSTER} />
     <GamePoster position={[165, 0, 232]} rotationY={-0.5} spec={RANGE_POSTER} />
     <GamePoster position={[-96, 0, 62]} rotationY={0.9} spec={SURF_POSTER} />
 

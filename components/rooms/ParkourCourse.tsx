@@ -49,10 +49,16 @@ interface Plat {
   s: [number, number];
 }
 
-/** On solid ground at the wing's mouth, straight ahead as you turn left out of the doorway — you
- *  walk to the run rather than hunting for it. Its top sits above LAVA_Y regardless, so the kill
- *  test cannot fire while you are standing on it. */
-const START: Pad3 = { p: [-200, 6, 238] };
+/**
+ * On solid ground on the pit's inner edge — the side facing the middle of the T — so the pad is
+ * square in front of you as you turn left out of the doorway, and the tower goes away from you
+ * rather than across you.
+ *
+ * There is no wall between the wing and the rest of the crossbar (the stem's side walls only span
+ * the stem's own z range), so this stands on open floor. The pit stops at x = -140, which is what
+ * keeps the kill test from firing while you are standing here.
+ */
+const START: Pad3 = { p: [-118, 6, 150] };
 
 /**
  * The tower. Rather than list eighteen platforms by hand, they are generated as a spiral: it climbs
@@ -63,8 +69,11 @@ const START: Pad3 = { p: [-200, 6, 238] };
  * the target — 79 units of travel at a sprint — so a 68-unit chord lands with margin. At +14 the
  * budget collapses to 61 and the tower becomes a coin flip; see the table in the commit that added
  * this. The spiral's radius then follows from the chord: 2R sin(dTheta/2) = 68.
+ *
+ * theta0 is 0 so the climb begins on the pit's inner edge, nearest the start pad and the middle of
+ * the T, and spirals away from you.
  */
-const TOWER = { cx: -230, cz: 150, r: 72, count: 18, rise: 12, y0: 12, theta0: Math.PI / 2, dTheta: 0.984 };
+const TOWER = { cx: -230, cz: 150, r: 72, count: 18, rise: 12, y0: 12, theta0: 0, dTheta: 0.984 };
 
 const spiralAt = (i: number): [number, number, number] => [
   TOWER.cx + TOWER.r * Math.cos(TOWER.theta0 + i * TOWER.dTheta),
