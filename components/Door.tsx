@@ -49,19 +49,22 @@ const Door = ({ name }: Props) => {
     rotation: [0, -Math.PI, 0],
     shapes: [{ type: "Box", args: [W, H, T], position: [0, H / 2 + 0.5, 0] }],
   }));
+  const handle = useRef<Group>(null);
   const looking = useRef(false);
   const router = useRouter();
   const get = useThree((s) => s.get);
   useFrame(() => {
-    // the exit prompt requires the crosshair to actually be on the door
-    if (!ref.current) return;
+    // You open a door by its handle, so the prompt wants the crosshair on the handle rather than
+    // anywhere on the slab — otherwise "press E" hangs over a blank stretch of door and reads as
+    // the whole wall being interactive.
+    if (!handle.current) return;
     if (Math.hypot(playerPos.x - DOOR_X, playerPos.z - HALF) > 30) {
       looking.current = false; // too far for the prompt — skip the raycast entirely
       return;
     }
     const { raycaster, camera } = get();
     raycaster.setFromCamera(rayCentre, camera);
-    looking.current = raycaster.intersectObject(ref.current, true).length > 0;
+    looking.current = raycaster.intersectObject(handle.current, true).length > 0;
   });
   useEffect(
     () =>
@@ -103,7 +106,15 @@ const Door = ({ name }: Props) => {
           {/* 2 × 2 square panels, centred on the slab */}
           {[-1, 1].map((sx) => [-1, 1].map((sy) => <Panel key={`${sx}${sy}`} x={sx * (W / 4)} y={sy * (H / 4 - 1) + 2} w={pw} h={ph} />))}
           {/* silver lever handle on the left edge (hinge is on the right), plus a rose plate */}
-          <group position={[-W / 2 + 3, 1, -T / 2 - 0.4]}>
+          <group ref={handle} position={[-W / 2 + 3, 1, -T / 2 - 0.4]}>
+            {/* What the crosshair actually has to hit. The lever itself is only ~0.8 thick, which is a
+                cruel target at a distance and worse on a phone, where you aim by dragging the whole
+                view — so the hit volume is a padded box around the rose and the lever. three's
+                raycaster tests layers, not visibility, so an invisible mesh is still hit while
+                drawing nothing. */}
+            <mesh visible={false} position={[2, 0, -1.2]}>
+              <boxGeometry args={[10, 5.5, 4.5]} />
+            </mesh>
             <mesh>
               <cylinderGeometry args={[1.1, 1.1, 0.6, 20]} />
               <meshStandardMaterial color="#c8c9cc" metalness={0.9} roughness={0.25} />
