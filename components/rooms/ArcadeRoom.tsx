@@ -82,7 +82,9 @@ const SURF_POSTER: PosterSpec = {
 const ArcadeRoom = (_props: RoomProps) => (
   <>
     {/* ---------- floors ---------- */}
-    <Floor x={[HUB_X0, HUB_X1]} z={[STEM_LEDGE_Z, ARM_Z1]} y={0} />
+    {/* The hub floor runs the STEM width, not its own: the stem is wider than the hub, which left
+        an unfloored pocket either side of the ledge that you could walk into and fall through. */}
+    <Floor x={[STEM_X0, STEM_X1]} z={[STEM_LEDGE_Z, ARM_Z1]} y={0} />
     <Floor x={[LEFT_X0, HUB_X0]} z={[ARM_Z0, ARM_Z1]} y={0} />
     <Floor x={[HUB_X1, RIGHT_X1]} z={[ARM_Z0, ARM_Z1]} y={0} />
     <Floor x={[STEM_X0, STEM_X1]} z={[STEM_Z0, STEM_LEDGE_Z]} y={STEM_FLOOR} />

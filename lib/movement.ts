@@ -30,11 +30,12 @@ export const setMoveMode = (m: MoveMode) => {
 /**
  * Source's air-accelerate, scaled to this world.
  *
- * Source caps the air wish speed at 30 units/s where a unit is ~1.9 cm. Here a unit is ~5.5 cm
- * (lib/compass.ts UNITS_TO_M), and WALK is 80 — so the equivalent cap lands around 16. Low on
- * purpose: the cap is what stops you simply flying, and the speed you actually carry comes from the
- * ramp, not from the key.
+ * This is the number you hold a ramp with. Each tick the strafe SETS your speed along the wish
+ * direction to this cap; on a 45 degree face gravity takes only ~1.4 u/s back before the next tick
+ * restores it, so aiming the strafe up-slope holds your line or climbs it. That balance is the whole
+ * game, and the cap is deliberately generous here — Source's equivalent works out nearer 16, which
+ * was accurate and much less forgiving than a first-time player deserves.
  */
-export const AIR_WISH = 16;
+export const AIR_WISH = 30;
 /** sv_airaccelerate. Surf servers run 100-150; at a 60 Hz step this is effectively "add all of it". */
 export const AIR_ACCEL = 120;

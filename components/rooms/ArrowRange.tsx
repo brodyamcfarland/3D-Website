@@ -1,12 +1,15 @@
+import { useBox } from "@react-three/cannon";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import { Group, Vector3 } from "three";
 import { input } from "../../lib/input";
 import { registerInteractable } from "../../lib/interact";
+import { player } from "../../lib/player";
 import { getArcadeMine } from "../../lib/arcadeScore";
 import { addPoints, finishRun, getRun, resetRun, roundLeft, startRun } from "../../lib/arcadeRun";
 import { playSfx } from "../../lib/sfx";
 import { GRAVITY } from "../Player";
+import { GROUND_MAT } from "../../lib/collision";
 import { HUB_X1, RIGHT_X1 } from "../../lib/arcade";
 
 /**
@@ -38,6 +41,16 @@ const TARGETS = [
   { x: RIGHT_X1 - 50, y: 88, z: LANE_Z + 30, r: 12, mult: 3 },
 ];
 
+/** The firing line furniture. The shelf is the boundary you shoot over: waist high, so it reads as
+ *  a range rather than an open floor, and solid so you cannot wander down the lane into your own
+ *  targets. The console sits behind it with the two buttons. */
+const SHELF_X = LINE_X + 16;
+const SHELF_H = 17; // waist on a 29-unit eye height
+const SHELF_D = 150;
+const STAND_X = LINE_X - 6;
+const BTN_GO: [number, number, number] = [STAND_X, 20, LANE_Z - 13];
+const BTN_STOP: [number, number, number] = [STAND_X, 20, LANE_Z + 13];
+
 const DRAW_MIN = 240; // a tap
 const DRAW_MAX = 560; // a full draw — flatter, and the only way to reach the back of the lane
 const ARROW_LIFE = 4;
@@ -68,6 +81,17 @@ const tmpToC = new Vector3();
  */
 const arrows: Arrow[] = [];
 
+/** The shelf's collider. One box: you shoot over it, you do not walk through it. */
+const ShelfBody = () => {
+  useBox(() => ({
+    type: "Static",
+    position: [SHELF_X, SHELF_H / 2, LANE_Z],
+    args: [5, SHELF_H, SHELF_D],
+    material: GROUND_MAT,
+  }));
+  return null;
+};
+
 const ArrowRange = () => {
   const meshes = useRef<Group>(null);
   const bow = useRef<Group>(null);
@@ -75,22 +99,54 @@ const ArrowRange = () => {
   const get = useThree((s) => s.get);
   const wasCharging = useRef(false);
 
+  // Two buttons on a console, and they do the two things a range needs: hand you the bow and take it
+  // back. Without the red one you pick the bow up and there is no way to put it down.
+  const endRound = () => {
+    player.chargeable = false;
+    if (getRun().state === "running") {
+      finishRun(getArcadeMine().range);
+      playSfx("cheer");
+    }
+  };
+
   useEffect(
     () =>
       registerInteractable({
-        id: "range-start",
-        position: new Vector3(LINE_X, 0, LANE_Z),
-        radius: 26,
-        anyAngle: true,
-        anchor: () => new Vector3(LINE_X, 14, LANE_Z),
-        label: () => (getRun().state === "running" ? null : "take the bow"),
-        short: () => "shoot",
+        id: "range-go",
+        position: new Vector3(BTN_GO[0], 0, BTN_GO[2]),
+        radius: 15,
+        anchor: () => new Vector3(BTN_GO[0], BTN_GO[1] + 7, BTN_GO[2]),
+        label: () => (getRun().state === "running" ? null : "start the round"),
+        short: () => "start",
         onUse: () => {
           arrows.length = 0;
+          player.chargeable = true;
           startRun("range");
           playSfx("quest");
         },
       }),
+    [],
+  );
+
+  useEffect(
+    () =>
+      registerInteractable({
+        id: "range-stop",
+        position: new Vector3(BTN_STOP[0], 0, BTN_STOP[2]),
+        radius: 15,
+        anchor: () => new Vector3(BTN_STOP[0], BTN_STOP[1] + 7, BTN_STOP[2]),
+        label: () => (getRun().state === "running" ? "end the round" : null),
+        short: () => "stop",
+        onUse: endRound,
+      }),
+    [],
+  );
+
+  // the bow must never follow you out of the arcade
+  useEffect(
+    () => () => {
+      player.chargeable = false;
+    },
     [],
   );
 
@@ -116,10 +172,7 @@ const ArrowRange = () => {
 
     if (live) {
       // the round is on a clock of its own; when it runs out the score is the score
-      if (roundLeft() <= 0) {
-        finishRun(getArcadeMine().range);
-        playSfx("cheer");
-      }
+      if (roundLeft() <= 0) endRound();
       // loose on release
       if (wasCharging.current && !input.charging && input.throwQueued) {
         input.throwQueued = false;
@@ -187,6 +240,44 @@ const ArrowRange = () => {
 
   return (
     <group>
+      {/* the shelf you shoot over — solid, so the lane stays on the far side of it */}
+      <ShelfBody />
+      <mesh position={[SHELF_X, SHELF_H - 1.5, LANE_Z]}>
+        <boxGeometry args={[5, 3, SHELF_D]} />
+        <meshStandardMaterial color="#3a2f5c" roughness={0.6} />
+      </mesh>
+      <mesh position={[SHELF_X, SHELF_H + 0.4, LANE_Z]}>
+        <boxGeometry args={[5.6, 0.5, SHELF_D]} />
+        <meshStandardMaterial color="#7cff6a" emissive="#7cff6a" emissiveIntensity={1.2} toneMapped={false} />
+      </mesh>
+      {[-1, 1].map((sz) => (
+        <mesh key={sz} position={[SHELF_X, SHELF_H / 2, LANE_Z + (sz * SHELF_D) / 2]}>
+          <boxGeometry args={[4, SHELF_H, 4]} />
+          <meshStandardMaterial color="#241d38" roughness={0.7} />
+        </mesh>
+      ))}
+
+      {/* the console: a plinth with a green button and a red one */}
+      <mesh position={[STAND_X, 9, LANE_Z]}>
+        <boxGeometry args={[14, 18, 40]} />
+        <meshStandardMaterial color="#241d38" roughness={0.6} metalness={0.2} />
+      </mesh>
+      {([
+        { at: BTN_GO, c: "#2fe36a", live: true },
+        { at: BTN_STOP, c: "#ff3b30", live: false },
+      ] as const).map((b, i) => (
+        <group key={i} position={b.at}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[5.2, 5.2, 2.2, 20]} />
+            <meshStandardMaterial color="#141018" roughness={0.7} />
+          </mesh>
+          <mesh position={[0, 0, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[4.2, 4.2, 3, 20]} />
+            <meshStandardMaterial color={b.c} emissive={b.c} emissiveIntensity={1.5} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+
       {/* the shooting line */}
       <mesh position={[LINE_X, 0.4, LANE_Z]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[26, 90]} />

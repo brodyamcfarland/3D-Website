@@ -571,7 +571,7 @@ const Player = ({ setLoading }: Props) => {
         cursor.dragging = true;
         return;
       }
-      if (e.button === 0 && (player.hasBall || player.held === "phone")) beginCharge();
+      if (e.button === 0 && (player.hasBall || player.held === "phone" || player.chargeable)) beginCharge();
     };
     const onPointerUp = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
@@ -654,12 +654,14 @@ const Player = ({ setLoading }: Props) => {
     // state is cleared with it — otherwise you arrive still carrying the fall that killed you.
     if (respawn.to) {
       const [rx, ry, rz] = respawn.to;
+      const rv = respawn.vel ?? [0, 0, 0];
       respawn.to = null;
+      respawn.vel = null;
       body.wakeUp();
       body.position.set(rx, ry, rz);
-      body.velocity.set(0, 0, 0);
+      body.velocity.set(rv[0], rv[1], rv[2]);
       pos.current.set(rx, ry, rz);
-      vel.current.set(0, 0, 0);
+      vel.current.set(rv[0], rv[1], rv[2]);
       playerPos.copy(pos.current);
       vyCmd.current = 0;
       probe.current = 0;
@@ -867,7 +869,7 @@ const Player = ({ setLoading }: Props) => {
     else if (near && !near.hidden) (actKind = "use"), (actLabel = near.short ? near.short() : shortLabel(near.label() ?? ""));
     // nothing in reach: offer the ball back, but only once the shot has had time to land
     else if (canRecallBall()) (actKind = "recall"), (actLabel = "get ball");
-    setHudActions(actKind, actLabel, player.hasBall || holdingPhone);
+    setHudActions(actKind, actLabel, player.hasBall || holdingPhone || player.chargeable);
 
     if (player.deskMode || getViewing()) {
       // prompt already set above

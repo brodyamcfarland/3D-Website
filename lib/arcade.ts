@@ -51,11 +51,13 @@ export const RIGHT_H = 250;
 export const RIGHT_WING = { x0: HUB_X1, x1: RIGHT_X1, z0: ARM_Z0, z1: ARM_Z1 };
 
 // ---------- the stem: surf, a deep shaft you drop into ----------
-export const STEM_X0 = HUB_X0;
-export const STEM_X1 = HUB_X1;
-export const STEM_Z0 = -420;
+export const STEM_X0 = -190;
+export const STEM_X1 = 190;
+// The surf run is 1700 units of travel and 550 of descent, so the stem is a canyon rather than a
+// shaft. It is also wider than the hub: the 45-degree faces need 150 of reach each side.
+export const STEM_Z0 = -1820;
 /** The stem's floor is far below the rest of the building — the ramps descend the whole way. */
-export const STEM_FLOOR = -300;
+export const STEM_FLOOR = -730;
 export const STEM_CEIL = 280;
 /** How far the hub's floor reaches into the stem before the drop begins: the balcony you stand on
  *  to look down the shaft, and where the surf start pad lives. */

@@ -5,6 +5,15 @@ export const player = {
   held: null as null | "spicy" | "beer" | "phone",
   /** basketball currently in the right hand */
   hasBall: false,
+  /**
+   * A game has put something chargeable in your hands — the arcade's bow, today.
+   *
+   * The draw used to be gated on hasBall or a held phone, which meant the bow could not be drawn
+   * at all: there is no basketball in the arcade, so mouse-down never started a charge and the
+   * touch throw button never appeared either. Player has no business knowing what a bow is, so a
+   * game sets this instead and the same charge path serves both.
+   */
+  chargeable: false,
   /** performance.now() of the last throw; 0 = never thrown. Recall stays hidden for RECALL_DELAY after one. */
   ballThrownAt: 0,
   /** another player is holding the ball right now — recall must refuse rather than yank it out of their hands */
@@ -34,9 +43,15 @@ export const player = {
  * games are in a different chunk entirely and have no handle on it. Surf will want the same thing
  * when it lands, which is why this is not parkour-specific.
  */
-export const respawn = { to: null as null | [number, number, number] };
-export const requestRespawn = (x: number, y: number, z: number) => {
+export const respawn = {
+  to: null as null | [number, number, number],
+  /** velocity to arrive with. Surf is unplayable from a standing start — the ramps convert speed,
+   *  they do not create it — so dropping in has to hand you some. */
+  vel: null as null | [number, number, number],
+};
+export const requestRespawn = (x: number, y: number, z: number, v?: [number, number, number]) => {
   respawn.to = [x, y, z];
+  respawn.vel = v ?? null;
 };
 
 /** How long after a throw before the ball may be called back — long enough to watch the shot land. */
