@@ -39,14 +39,19 @@ export const LEG_COLORS = GARMENT_COLORS;
 export const HAT_COLORS = GARMENT_COLORS;
 
 // "weenie" is the champion dachshund hat — unlocked by placing top 3 on either leaderboard
-export const HATS = ["beanie", "chef", "batman", "weenie", "none"] as const;
+// "flame" is the flame helmet — unlocked by beating the arcade's Lava Run
+// "robin" is the Robinhood cap — unlocked by scoring a round on the arcade's bow range
+// "surfgod" is the Gunslinger, a ski mask — unlocked by shooting a round at the arcade's gun
+// range. The id is older than both its name and its source: it belonged to the surf game the range
+// replaced, and is kept because an id is what is stored against a player.
+export const HATS = ["beanie", "chef", "batman", "weenie", "flame", "robin", "surfgod", "none"] as const;
 // "deepv" = deep V-neck; "jersey" = the champion WEENIE #69 basketball jersey
 export const TOPS = ["tee", "hoodie", "deepv", "hawaiian", "bikini", "jersey"] as const;
 // "baggy" = the Big Boys (extremely wide JNCO-style legs); "beach" = hawaiian shorts + sandals
 export const LEGS = ["pants", "shorts", "baggy", "beach", "bikini"] as const;
 
 /** Cosmetics that must be earned. Everything else is free from the start. */
-export const LOCKED_HATS: readonly string[] = ["weenie"];
+export const LOCKED_HATS: readonly string[] = ["weenie", "flame", "robin", "surfgod"];
 export const LOCKED_TOPS: readonly string[] = ["jersey"];
 
 /**
@@ -60,6 +65,13 @@ export interface Unlocks {
   jersey?: number;
   /** cigarette: press the "dave yo" easy button */
   cig?: number;
+  /** flame helmet: finish the arcade's Lava Run. Reaching the top is the whole ask — this one is
+   *  won by beating the course, not by placing on its board. */
+  flame?: number;
+  /** Robinhood cap: put up a score on the bow range. Playing the round is the ask, not winning it. */
+  robin?: number;
+  /** Gunslinger ski mask: shoot a round at the gun range. */
+  surfgod?: number;
   /** both pairs of shades: finish every quest and get into the Hall of Fame */
   shades?: number;
 }
@@ -70,7 +82,12 @@ export const CHAMP_SOURCE = { weenie: "weeny", jersey: "hoops" } as const;
 export type ChampGame = (typeof CHAMP_SOURCE)[keyof typeof CHAMP_SOURCE];
 
 /** Which reward ids a set of unlocks grants. Kept next to the ids so client and server agree. */
-export const unlockedHats = (u: Unlocks): readonly string[] => (u.weenie ? ["weenie"] : []);
+export const unlockedHats = (u: Unlocks): readonly string[] => [
+  ...(u.weenie ? ["weenie"] : []),
+  ...(u.flame ? ["flame"] : []),
+  ...(u.robin ? ["robin"] : []),
+  ...(u.surfgod ? ["surfgod"] : []),
+];
 export const unlockedTops = (u: Unlocks): readonly string[] => (u.jersey ? ["jersey"] : []);
 
 /** True when this skin only uses cosmetics the player has actually earned. */

@@ -40,8 +40,16 @@ const GLINT_ROWS: [cx: number, cy: number, w: number, h: number][] = [
 
 const TOQUE = "#f6f5f1";
 const COWL = "#23252b";
+const HELM = "#33191a";
+const FLAME_OUT = "#ff4d1a";
+const FLAME_MID = "#ff9f1c";
+const FLAME_TIP = "#ffe9a8";
+const LINCOLN = "#2f6b3a";
+const FEATHER = "#d1495b";
+const MASK = "#14161c";
+const MASK_TRIM = "#48f0ff";
 /** Hats that stand well above the head need a taller crop, or they'd be cut off in the portrait. */
-const TALL_HATS = new Set(["chef", "batman", "weenie"]);
+const TALL_HATS = new Set(["chef", "batman", "weenie", "flame", "robin"]);
 
 const AvatarFace = ({ skin, className }: { skin: AvatarSkin; className?: string }) => (
   <svg viewBox={TALL_HATS.has(skin.hat) ? "-6.4 -8.6 12.8 12.8" : "-4.9 -4.9 9.8 9.8"} className={className} aria-hidden="true">
@@ -99,6 +107,46 @@ const AvatarFace = ({ skin, className }: { skin: AvatarSkin; className?: string 
         <Box cx={0} cy={1.9} w={8.6} h={4.6} fill={COWL} />
         {[-1.8, 1.8].map((ex) => (
           <Box key={ex} cx={ex} cy={0.6} w={1.7} h={0.95} fill="#e8f6ff" />
+        ))}
+      </>
+    )}
+    {/* head-on the cap's point is behind the crown, so what reads is the brim and the feather */}
+    {skin.hat === "robin" && (
+      <>
+        <Box cx={-2.5} cy={4.4} w={0.5} h={5} fill={FEATHER} />
+        <Box cx={-3.2} cy={7.6} w={0.45} h={1.9} fill={darken(FEATHER, 0.8)} />
+        <Box cx={0} cy={2.6} w={8.4} h={3.4} fill={LINCOLN} />
+        <Box cx={0} cy={1.5} w={9} h={1.3} fill={darken(LINCOLN)} />
+        <Box cx={0} cy={2.6} w={8.8} h={1.6} fill={darken(LINCOLN)} />
+      </>
+    )}
+    {/* the mask covers the whole face, so it is drawn over everything with its own holes */}
+    {skin.hat === "surfgod" && (
+      <>
+        <Box cx={0} cy={0.05} w={8.3} h={8.2} fill={MASK} />
+        {[-1.8, 1.8].map((ex) => (
+          <g key={ex}>
+            <Box cx={ex} cy={0.6} w={2.3} h={1.5} fill={skin.tone} />
+            <Box cx={ex} cy={0.5} w={1.2} h={1.1} fill="#111111" />
+          </g>
+        ))}
+        <Box cx={0} cy={-2.1} w={2.8} h={1.4} fill={skin.tone} />
+        <Box cx={0} cy={-2.3} w={2} h={0.5} fill="#7a3b2e" />
+        <Box cx={0} cy={2.5} w={8.34} h={0.8} fill={MASK_TRIM} />
+      </>
+    )}
+    {skin.hat === "flame" && (
+      <>
+        {/* the flame first, so the helm's crown sits over the bottom of it */}
+        {[-2.1, 2.1].map((ex) => (
+          <Box key={ex} cx={ex} cy={5.9} w={1.1} h={2.2} fill={FLAME_OUT} />
+        ))}
+        <Box cx={0} cy={5.7} w={3.6} h={2.8} fill={FLAME_OUT} />
+        <Box cx={0} cy={7.7} w={2.3} h={2.2} fill={FLAME_MID} />
+        <Box cx={0} cy={9.3} w={1.2} h={1.6} fill={FLAME_TIP} />
+        <Box cx={0} cy={1.9} w={8.6} h={4.6} fill={HELM} />
+        {[-1.8, 1.8].map((ex) => (
+          <Box key={ex} cx={ex} cy={0.6} w={1.7} h={0.95} fill="#ffb347" />
         ))}
       </>
     )}

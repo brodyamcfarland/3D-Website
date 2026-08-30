@@ -25,7 +25,28 @@ export const GROUP_REMOTE = 8;
  * shell, above the room split — imported the whole bedroom to read it, and the arcade, which could not
  * import it without pulling the bedroom in behind it, went without and shimmered.
  */
-export const GROUND_MAT = { friction: 0, restitution: 0 };
+/**
+ * Physics materials, as NAMES rather than option objects, which is the part that matters.
+ *
+ * cannon resolves a contact like this:
+ *
+ *   currentContactMaterial = shapeContactMaterial || bodyContactMaterial || world.defaultContactMaterial
+ *
+ * and bodyContactMaterial is getContactMaterial(a, b) — a lookup for a registered PAIR. Giving a
+ * body { friction: 0 } builds a Material but registers no pair, so the lookup misses and cannon
+ * falls through to the world default, which here is friction 0.45. In other words a material set
+ * this way does nothing at all, silently.
+ *
+ * So materials are named (the worker caches one instance per name, which is what makes a pair
+ * lookup match), and anything that actually needs a friction has to register a ContactMaterial for
+ * its pair — see WorldContacts in Scene.tsx, which registers the player-on-ground pair the whole
+ * building stands on.
+ */
+export const MAT_PLAYER = "player";
+export const MAT_GROUND = "ground";
+
+/** Kept under its old name because half the building references it. */
+export const GROUND_MAT = MAT_GROUND;
 
 /** Player physics sphere radius. The eye sits EYE above the floor, not above this. */
 export const PLAYER_R = 10;

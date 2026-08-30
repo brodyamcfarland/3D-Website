@@ -10,7 +10,6 @@ import { getSettings, useSettings } from "../lib/settings";
 import { beginCharge, chargeLevel, input, playerPos, playerView, releaseThrow } from "../lib/input";
 import { nearestInteractable, registerInteractable, setPrompt } from "../lib/interact";
 import { canRecallBall, getViewing, player, respawn, setViewing, viewTarget } from "../lib/player";
-import { AIR_ACCEL, AIR_WISH, movement } from "../lib/movement";
 import { useProfile } from "../lib/profile";
 import { DEFAULT_SKIN, wearsMiniShades } from "../lib/profileShared";
 import { recordBasket } from "../lib/score";
@@ -23,12 +22,13 @@ import { toggleFullscreen } from "../lib/fullscreen";
 import { playBounce, playFootstep, playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
-import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
-import { GROUND_MAT, GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, PLAYER_R } from "../lib/collision";
+import { rimScored } from "../lib/hoops";
+import { GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, MAT_PLAYER, PLAYER_R } from "../lib/collision";
 import { DESK_MOUSE, PHONE_SCALE } from "../lib/desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import PhoneModel from "./PhoneModel";
-import { getRoom, ROOMS, useRoom } from "../lib/rooms";
+import { getRoom, ROOMS, useRoom, type RoomId } from "../lib/rooms";
+import { ARCADE_DOOR_X, ARM_Z1, LEFT_X0, RIGHT_X1, STEM_Z0 } from "../lib/arcade";
 
 interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;
@@ -38,7 +38,6 @@ const EYE = 29; // eye height above the floor
 const WALK = 80;
 /** World gravity magnitude, in units/s². Scene.tsx feeds it to the physics world; the jump integrates against it. */
 export const GRAVITY = 120;
-/** Player body mass. Impulses are mass x delta-v, so surf's steering needs it. */
 const MASS = 70;
 const JUMP = 64; // ~17 units of hop: clears the low furniture, tuned against GRAVITY
 const JUMP_CUT = 2; // extra gravity once jump is released on the way up — tap for a hop, hold for the full arc
@@ -67,6 +66,24 @@ const RECALL_CLAIM_MS = 600; // how long to wait for the room to confirm our cla
 const RECALL_FLY_MS = 450; // how long the ball takes to arc back into the hand
 const RECALL_LIFT = 26; // extra height at the midpoint of that arc, so it sails over the furniture
 const BALL_START: [number, number, number] = [TABLE_X, TABLE_H + BALL_R + 1, TABLE_Z]; // resting on the side table
+
+/**
+ * Where a ball that has left the world comes back, per room, and what counts as having left.
+ *
+ * The rooms share one coordinate space but not one floor. The bedroom is a box you can bound with a
+ * single number; the arcade is a T whose right arm reaches x=640 and whose stem drops to y=-730, so
+ * the bedroom's "further than 200 from the middle" test would have snatched the ball back the
+ * instant it was thrown at the hoop over the arcade door.
+ */
+const BALL_HOME: Record<RoomId, [number, number, number]> = {
+  bedroom: BALL_START,
+  arcade: [ARCADE_DOOR_X + 46, BALL_R + 1, ARM_Z1 - 46], // on the hub floor, off to one side of the door
+};
+const ballLost = (room: RoomId, x: number, y: number, z: number) =>
+  room === "bedroom"
+    ? y < -40 || Math.abs(x) > 200 || Math.abs(z) > 200
+    : // the whole T, floor to far wall: the arcade is all on one level, so anything below it is gone
+      y < -20 || x < LEFT_X0 || x > RIGHT_X1 || z < STEM_Z0 || z > ARM_Z1 + 10;
 
 // scratch vectors reused every frame (module scope so the frame loop may mutate them)
 const tmpDir = new Vector3();
@@ -347,7 +364,7 @@ const Player = ({ setLoading }: Props) => {
     position: ROOMS[getRoom()].spawn,
     fixedRotation: true,
     linearDamping: 0,
-    material: GROUND_MAT,
+    material: MAT_PLAYER, // named, so Scene can register the player-on-ground contact pair against it
     collisionFilterGroup: GROUP_PLAYER,
     collisionFilterMask: GROUP_WORLD,
   }));
@@ -695,55 +712,6 @@ const Player = ({ setLoading }: Props) => {
     // crouch: ease the eye (and the avatar) down
     crouchAmt.current += ((input.crouch ? 1 : 0) - crouchAmt.current) * Math.min(1, dt * 10);
     const drop = crouchAmt.current * CROUCH_DROP;
-    // ---------- surf ----------
-    // On the ramps the physics engine owns the body and we only steer. Everything below this block —
-    // the hand-integrated y axis, the ground probe, the jump — is skipped, because all of it exists
-    // to take the world's own motion away from the player, and surf is entirely the world's motion.
-    //
-    // Steering is Source's air-accelerate: you may only ADD speed along the direction you are asking
-    // for, never overwrite what you already have. That is what preserves the ramp's push from frame
-    // to frame, and it is why turning into a strafe accelerates you along the slope.
-    //
-    // An impulse, not a velocity write: the reported velocity is a frame stale, so writing it back
-    // would cancel the gravity cannon applied during the step and leave you hanging on the ramp.
-    if (movement.mode === "surf") {
-      const moving2 = !frozen && (f !== 0 || r !== 0);
-      if (moving2) {
-        const wx = (-sin * f + cos * r) / len;
-        const wz = (-cos * f - sin * r) / len;
-        const along = vel.current.x * wx + vel.current.z * wz;
-        const add = AIR_WISH - along;
-        if (add > 0) {
-          const a = Math.min(AIR_ACCEL * AIR_WISH * dt, add);
-          body.wakeUp();
-          body.applyImpulse([wx * a * MASS, 0, wz * a * MASS], [0, 0, 0]);
-        }
-      }
-      input.jump = false; // no jumping off a ramp; the run is the ride
-      swing.current *= 0.9;
-      throwAnim.current = Math.max(0, throwAnim.current - dt * 4);
-      const ps = pos.current;
-      playerPos.copy(ps);
-      playerView.yaw = yaw.current;
-      if (netEnabled() && player.started) {
-        if (!netBooted.current) {
-          netBooted.current = true;
-          startNet();
-        }
-        sendState(ps, yaw.current, flagsFor(true, false, false, true));
-      }
-      camY.current = ps.y - PLAYER_R + EYE - drop;
-      cam.position.set(ps.x, camY.current, ps.z);
-      cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
-      if (avatar.current) {
-        avatar.current.position.set(ps.x, ps.y - PLAYER_R - drop, ps.z);
-        avatar.current.rotation.y = yaw.current;
-      }
-      setHudActions(null, "", false);
-      setPrompt(null);
-      return;
-    }
-
     // ---------- vertical ----------
     // The y axis is ours, not the physics world's. Reading the body's own velocity back and writing it
     // out again made the arc depend on the frame rate (the worker reports a frame late, so gravity got
@@ -869,7 +837,7 @@ const Player = ({ setLoading }: Props) => {
     else if (near && !near.hidden) (actKind = "use"), (actLabel = near.short ? near.short() : shortLabel(near.label() ?? ""));
     // nothing in reach: offer the ball back, but only once the shot has had time to land
     else if (canRecallBall()) (actKind = "recall"), (actLabel = "get ball");
-    setHudActions(actKind, actLabel, player.hasBall || holdingPhone || player.chargeable);
+    setHudActions(actKind, actLabel, player.hasBall || holdingPhone || player.chargeable !== null);
 
     if (player.deskMode || getViewing()) {
       // prompt already set above
@@ -1046,29 +1014,39 @@ const Player = ({ setLoading }: Props) => {
           ball.velocity.set(remoteBall.v.x, remoteBall.v.y, remoteBall.v.z);
         } else {
           // the owner disconnected: put it back rather than leaving it frozen mid-air
-          ball.position.set(...BALL_START);
+          ball.position.set(...BALL_HOME[room]);
           ball.velocity.set(0, 0, 0);
         }
         scored.current = false;
       }
-      if (player.held !== "phone") {
+      // Nothing in hand: drop any throw that was queued, so a press made while holding the ball
+      // cannot fire the moment you next pick something up.
+      //
+      // ...unless a GAME has the fire button, which is what player.chargeable means. This loop runs
+      // at priority -1, i.e. before every room's own useFrame, so without that test it wiped
+      // throwQueued and charging every single frame before the arcade could read them — and the bow
+      // and the pistol, neither of which is the ball or the phone, could not be fired at all.
+      if (player.held !== "phone" && !player.chargeable) {
         input.throwQueued = false;
         input.charging = false;
       }
-      // bucket detection: ball passes down through the rim
+      // bucket detection: the ball passes down through any rim that is currently standing — the
+      // bedroom's, or the one over the arcade door. Both are worth the same, because a basket is a
+      // basket and the board does not care which room you shot from.
       const bp = ballPos.current;
-      const inRim = Math.hypot(bp.x - RIM_CENTER[0], bp.z - RIM_CENTER[2]) < RIM_R - 1;
-      if (!scored.current && inRim && lastBallY.current > RIM_Y && bp.y <= RIM_Y && ballVel.current.y < 0) {
+      if (!scored.current && rimScored(bp.x, bp.y, bp.z, lastBallY.current, ballVel.current.y)) {
         scored.current = true;
         completeQuest("basket");
         recordBasket(); // every made basket counts toward the leaderboard
         playSfx("cheer"); // the invisible crowd goes wild
       }
       lastBallY.current = bp.y;
-      // if it ever leaves the room, put it back by the door
-      const lost = bp.y < -40 || Math.abs(bp.x) > 200 || Math.abs(bp.z) > 200;
-      if (lost) {
-        ball.position.set(...BALL_START);
+      // if it ever leaves the room it is in, put it back — each room has its own floor and its own
+      // walls, so what counts as lost and where it comes back are the room's business, not a
+      // constant here (the arcade's hub alone is wider than the whole bedroom)
+      if (ballLost(room, bp.x, bp.y, bp.z)) {
+        const home = BALL_HOME[room];
+        ball.position.set(home[0], home[1], home[2]);
         ball.velocity.set(0, 0, 0);
       }
     }

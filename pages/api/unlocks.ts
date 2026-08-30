@@ -7,6 +7,10 @@ import { CLIENT_ID_RE, type Unlocks } from "../../lib/profileShared";
  * shape as the Hall of Fame, because the champion gear is won by *reaching* the top 3, not by
  * currently sitting there. Getting bumped off the board later does not take the jersey back.
  *
+ * Not every reward is a rank: the flame helmet, the Robinhood cap and the Gunslinger are won by
+ * playing the Lava Run, the bow range and the gun range. Their boards still prove it — a result only
+ * gets written when the game was actually played through.
+ *
  * The award itself is decided server-side from the leaderboard rank in pages/api/scores.ts; this
  * route only reads, and takes a claim that is re-checked against the board before it is granted.
  */
@@ -14,6 +18,20 @@ import { CLIENT_ID_RE, type Unlocks } from "../../lib/profileShared";
 const UNLOCKS = KEY.unlocks;
 const SCORES = "scores:baskets";
 const WEENY = "scores:weeny";
+/** The three arcade boards. Being on one is itself the proof that game was played through: a Lava
+ *  Run time is only written when the summit pad is crossed, and either range's score only when a
+ *  round was actually shot. None of these three rewards looks at rank. */
+const PARKOUR = "scores:parkour";
+const RANGE = "scores:range";
+const GUNS = "scores:guns";
+/**
+ * The gun range replaced surf in the same arm, and the Gunslinger it grants is the same item under the
+ * same id — so surf's old board still counts as having earned it. Kept rather than dropped because
+ * the alternative is quietly taking a mask off someone who beat surf and never came back to claim
+ * it; the unlocks hash is write-once, so anyone already granted is unaffected either way. Costs one
+ * extra ZSCORE on a claim that has not yet earned the mask, which is why the POST budget below is 13.
+ */
+const SURF_LEGACY = "scores:surf";
 /** SET of clientIds that have pressed the "dave yo" button — see pages/api/easy.ts */
 const EASY_WHO = "easy:who";
 /** Placing this high on either all-time board earns the champion set. */
@@ -36,9 +54,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader("Cache-Control", "no-store"); // per-player, never cacheable
   try {
     // GET spends ~4 commands (budget, rate limit, one hget); a POST that actually grants something
-    // spends ~9 (plus up to four board lookups and the write). Declared in the right unit — the
+    // spends ~12 (plus up to seven source lookups and the write). Declared in the right unit — the
     // default of 5 would have under-counted every claim.
-    if (await overDailyBudget(db, req.method === "POST" ? 9 : 4)) return res.status(503).json({ error: "daily capacity reached" });
+    if (await overDailyBudget(db, req.method === "POST" ? 13 : 4)) return res.status(503).json({ error: "daily capacity reached" });
 
     const clientId = req.method === "GET" ? req.query.clientId : (req.body as { clientId?: unknown } | null)?.clientId;
     if (typeof clientId !== "string" || !CLIENT_ID_RE.test(clientId)) return res.status(400).json({ error: "bad clientId" });
@@ -51,16 +69,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === "POST") {
       if (await overLimit(db, `rl:unlocks:${getIp(req)}`, 10)) return res.status(429).json({ error: "slow down" });
       const existing = parse(await db.hget<unknown>(UNLOCKS, clientId));
-      if (existing.weenie && existing.jersey && existing.cig && existing.shades)
+      if (existing.weenie && existing.jersey && existing.cig && existing.flame && existing.robin && existing.surfgod && existing.shades)
         return res.status(200).json({ unlocks: existing, already: true });
 
       // Never trust the client's word for it — ask the source of each reward directly. The hat comes
       // from Weeny Jump, the jersey from hoops, the cigarette from having pressed the "dave yo"
-      // button, and the shades from being in the Hall of Fame (which itself requires every quest).
-      const [hoops, weeny, pressed, enshrined] = await Promise.all([
+      // button, the three arcade rewards from having played their games, and the shades from being
+      // in the Hall of Fame (which itself requires every quest).
+      const [hoops, weeny, pressed, lava, bow, shot, surfed, enshrined] = await Promise.all([
         existing.jersey ? null : db.zrevrank(SCORES, clientId),
         existing.weenie ? null : db.zrevrank(WEENY, clientId),
         existing.cig ? null : db.sismember(EASY_WHO, clientId),
+        existing.flame ? null : db.zscore(PARKOUR, clientId),
+        existing.robin ? null : db.zscore(RANGE, clientId),
+        existing.surfgod ? null : db.zscore(GUNS, clientId),
+        existing.surfgod ? null : db.zscore(SURF_LEGACY, clientId),
         existing.shades ? null : db.hget<unknown>(KEY.hof, clientId),
       ]);
 
@@ -78,6 +101,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!unlocks.cig && pressed) {
         unlocks.cig = now;
         earned.push("cig");
+      }
+      // no rank test on these three: being on the board means the game was played through
+      if (!unlocks.flame && lava !== null && lava !== undefined) {
+        unlocks.flame = now;
+        earned.push("flame");
+      }
+      if (!unlocks.robin && bow !== null && bow !== undefined) {
+        unlocks.robin = now;
+        earned.push("robin");
+      }
+      if (!unlocks.surfgod && ((shot !== null && shot !== undefined) || (surfed !== null && surfed !== undefined))) {
+        unlocks.surfgod = now;
+        earned.push("surfgod");
       }
       if (!unlocks.shades && enshrined) {
         unlocks.shades = now;

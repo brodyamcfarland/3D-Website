@@ -704,6 +704,145 @@ export const BatCowl = () => (
   </group>
 );
 
+const HELM = "#33191a";
+const FLAME_OUT = "#ff4d1a";
+const FLAME_MID = "#ff9f1c";
+const FLAME_TIP = "#ffe9a8";
+
+/**
+ * Flame helmet: the same closed helm as the bat-cowl — full crown, brow down over the eyes, chin
+ * bare — in scorched iron, with a glowing visor and a little flame burning off the crown instead of
+ * ears. Earned by beating the arcade's Lava Run, which is where the colours come from.
+ *
+ * The flame is four boxes narrowing to a tip plus two short licks off the sides: enough to read as
+ * fire in a room built out of cubes, and cheap enough to wear on every peer in a busy lobby. Like
+ * the toque and the cowl, every piece of it sits above HEAD_TOP, so solid boxes are safe from the
+ * first-person camera inside the head.
+ */
+export const FlameHelm = () => (
+  <group>
+    <Lid w={8.6} y={HEAD_TOP + 0.16} color={HELM} roughness={0.5} />
+    <Band w={8.6} h={5.4} y={1.5} color={HELM} roughness={0.5} only={[0, 2, 3]} />
+    <Band w={8.6} h={4.6} y={1.9} color={HELM} roughness={0.5} only={[1]} />
+    {/* visor slits, lit like embers — they replace the eyes, which the helm hides */}
+    {[-1.8, 1.8].map((x) => (
+      <mesh key={x} position={[x, 0.6, -4.36]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[1.7, 0.95]} />
+        <meshStandardMaterial color="#ffb347" emissive="#ff6a12" emissiveIntensity={0.9} />
+      </mesh>
+    ))}
+    {/* the flame, tapering up off the crown */}
+    <mesh position={[0, 5.7, 0]}>
+      <boxGeometry args={[3.6, 2.8, 3.6]} />
+      <meshStandardMaterial color={FLAME_OUT} emissive={FLAME_OUT} emissiveIntensity={0.55} roughness={0.4} />
+    </mesh>
+    <mesh position={[0, 7.7, 0]} rotation={[0, 0.5, 0]}>
+      <boxGeometry args={[2.3, 2.2, 2.3]} />
+      <meshStandardMaterial color={FLAME_MID} emissive={FLAME_MID} emissiveIntensity={0.6} roughness={0.4} />
+    </mesh>
+    <mesh position={[0, 9.3, 0]} rotation={[0, 0.9, 0]}>
+      <boxGeometry args={[1.2, 1.6, 1.2]} />
+      <meshStandardMaterial color={FLAME_TIP} emissive={FLAME_TIP} emissiveIntensity={0.7} roughness={0.4} />
+    </mesh>
+    {/* two shorter licks either side, so the fire is not one neat column */}
+    {[-1, 1].map((s) => (
+      <mesh key={s} position={[s * 2.1, 5.9, 0.2]} rotation={[0, 0, s * -0.32]}>
+        <boxGeometry args={[1.1, 2.2, 1.5]} />
+        <meshStandardMaterial color={FLAME_OUT} emissive={FLAME_OUT} emissiveIntensity={0.5} roughness={0.45} />
+      </mesh>
+    ))}
+  </group>
+);
+
+const LINCOLN = "#2f6b3a";
+const FEATHER = "#d1495b";
+
+/**
+ * Robinhood cap: Lincoln green, brim turned up at the front, the crown drawn back into a point with
+ * a red feather off the side. Earned by shooting a round on the bow range.
+ *
+ * The point leans back rather than standing up, which is the whole silhouette — a cap with a
+ * straight spike on it reads as a garden gnome.
+ */
+export const RobinCap = () => (
+  <group>
+    <Lid w={8.4} y={HEAD_TOP + 0.3} color={LINCOLN} roughness={0.9} />
+    <Band w={8.4} h={3.4} y={HEAD_TOP - 1.4} color={LINCOLN} roughness={0.9} />
+    {/* brim, a touch proud of the crown all the way round, then turned up across the front */}
+    <Band w={9} h={1.3} y={1.5} color={darken(LINCOLN)} />
+    <mesh position={[0, 2.4, -4.55]} rotation={[0.4, 0, 0]}>
+      <boxGeometry args={[8.8, 2.1, 0.7]} />
+      <meshStandardMaterial color={darken(LINCOLN)} roughness={0.9} />
+    </mesh>
+    {/* the point, swept off the back of the crown */}
+    <mesh position={[0, HEAD_TOP + 1.5, 1.7]} rotation={[0.55, 0, 0]}>
+      <boxGeometry args={[3.2, 2.6, 3.2]} />
+      <meshStandardMaterial color={LINCOLN} roughness={0.9} />
+    </mesh>
+    <mesh position={[0, HEAD_TOP + 2.7, 3.5]} rotation={[0.8, 0, 0]}>
+      <boxGeometry args={[1.7, 2.2, 1.7]} />
+      <meshStandardMaterial color={LINCOLN} roughness={0.9} />
+    </mesh>
+    {/* feather, tucked into the brim on the left and swept up */}
+    <mesh position={[-2.5, HEAD_TOP + 2.4, 1]} rotation={[0.3, 0, -0.45]}>
+      <boxGeometry args={[0.4, 5, 1.1]} />
+      <meshStandardMaterial color={FEATHER} roughness={0.8} />
+    </mesh>
+    <mesh position={[-3.2, HEAD_TOP + 4.1, 1.4]} rotation={[0.3, 0, -0.65]}>
+      <boxGeometry args={[0.35, 1.8, 0.8]} />
+      <meshStandardMaterial color={darken(FEATHER, 0.8)} roughness={0.8} />
+    </mesh>
+  </group>
+);
+
+const MASK = "#14161c";
+const MASK_TRIM = "#48f0ff";
+
+/**
+ * The Gunslinger: a ski mask, the whole head wrapped in dark knit with two eye holes and a mouth
+ * hole cut in it, banded in the gun range's own cyan. Earned by shooting a round at the range — it
+ * kept the id "surfgod" from the game that used to hang in that arm, because an id is what a player
+ * owns, and a rename is not a reason to take someone's hat away.
+ *
+ * The holes are planes in the wearer's skin tone sitting a hair in front of the mask, not gaps: the
+ * head cube underneath is 8 wide and the mask band is 8.3, so anything cut out of the mask would
+ * show the head's own painted-on face through it, which is a face wearing a mask over its face.
+ */
+export const GunslingerMask = ({ tone }: { tone: string }) => (
+  <group>
+    <Lid w={8.3} y={HEAD_TOP + 0.14} color={MASK} roughness={0.85} />
+    <Band w={8.3} h={8.2} y={0.05} color={MASK} roughness={0.85} />
+    {/* eye holes, with the eyes redrawn on top of the skin showing through */}
+    {[-1.8, 1.8].map((x) => (
+      <group key={x}>
+        <mesh position={[x, 0.6, -4.2]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[2.3, 1.5]} />
+          <meshStandardMaterial color={tone} roughness={0.9} />
+        </mesh>
+        <mesh position={[x, 0.5, -4.24]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[1.2, 1.1]} />
+          <meshStandardMaterial color="#111111" />
+        </mesh>
+      </group>
+    ))}
+    {/* mouth hole */}
+    <mesh position={[0, -2.1, -4.2]} rotation={[0, Math.PI, 0]}>
+      <planeGeometry args={[2.8, 1.4]} />
+      <meshStandardMaterial color={tone} roughness={0.9} />
+    </mesh>
+    <mesh position={[0, -2.3, -4.24]} rotation={[0, Math.PI, 0]}>
+      <planeGeometry args={[2, 0.5]} />
+      <meshStandardMaterial color="#7a3b2e" />
+    </mesh>
+    {/* the cyan band across the brow, and a stripe over the crown — the range's own colour */}
+    <Band w={8.34} h={0.8} y={2.5} color={MASK_TRIM} roughness={0.6} />
+    <mesh position={[0, HEAD_TOP + 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[1.6, 8.3]} />
+      <meshStandardMaterial color={MASK_TRIM} roughness={0.6} />
+    </mesh>
+  </group>
+);
+
 /** Whatever is on this character's head. One place, so the rig, the preview and the
  *  Hall of Fame trophies can never drift apart when a hat is added. */
 export const HatMesh = ({ skin }: { skin: AvatarSkin }) =>
@@ -715,6 +854,12 @@ export const HatMesh = ({ skin }: { skin: AvatarSkin }) =>
     <BatCowl />
   ) : skin.hat === "weenie" ? (
     <WeenieHat color={skin.hatColor} />
+  ) : skin.hat === "flame" ? (
+    <FlameHelm />
+  ) : skin.hat === "robin" ? (
+    <RobinCap />
+  ) : skin.hat === "surfgod" ? (
+    <GunslingerMask tone={skin.tone} />
   ) : null;
 
 /** Static full-body character in a given outfit — feet at y=0, ~32.5 tall, faces -z.
@@ -770,6 +915,49 @@ export const AvatarFigure = ({
               <meshStandardMaterial color={COWL} />
             </mesh>
           ))}
+        </>
+      )}
+      {skin.hat === "robin" && (
+        <>
+          {/* crown plus the swept point — the cap's whole outline at trophy scale */}
+          <mesh position={[0, 31.1, 0]}>
+            <boxGeometry args={[8.4, 3.4, 8.4]} />
+            <meshStandardMaterial color={LINCOLN} />
+          </mesh>
+          <mesh position={[0, 34, 1.7]} rotation={[0.55, 0, 0]}>
+            <boxGeometry args={[3.2, 3.6, 3.2]} />
+            <meshStandardMaterial color={LINCOLN} />
+          </mesh>
+        </>
+      )}
+      {skin.hat === "surfgod" && (
+        <>
+          {/* the mask is the head at this scale — dark cube, cyan band */}
+          <mesh position={[0, 28.5, 0]}>
+            <boxGeometry args={[8.3, 8.2, 8.3]} />
+            <meshStandardMaterial color={MASK} />
+          </mesh>
+          <mesh position={[0, 31, 0]}>
+            <boxGeometry args={[8.36, 0.8, 8.36]} />
+            <meshStandardMaterial color={MASK_TRIM} />
+          </mesh>
+        </>
+      )}
+      {skin.hat === "flame" && (
+        <>
+          {/* helm plus the flame's column — the fire is the whole silhouette at this scale */}
+          <mesh position={[0, 30, 0]}>
+            <boxGeometry args={[8.6, 5.4, 8.6]} />
+            <meshStandardMaterial color={HELM} />
+          </mesh>
+          <mesh position={[0, 34.2, 0]}>
+            <boxGeometry args={[3.6, 2.8, 3.6]} />
+            <meshStandardMaterial color={FLAME_OUT} emissive={FLAME_OUT} emissiveIntensity={0.5} />
+          </mesh>
+          <mesh position={[0, 36.5, 0]}>
+            <boxGeometry args={[2, 3.4, 2]} />
+            <meshStandardMaterial color={FLAME_MID} emissive={FLAME_MID} emissiveIntensity={0.5} />
+          </mesh>
         </>
       )}
       {skin.hat === "weenie" && (

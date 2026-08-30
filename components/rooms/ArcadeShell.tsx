@@ -6,10 +6,9 @@ import { GROUND_MAT } from "../../lib/collision";
  * The arcade's structure, built from solid boxes rather than infinite planes.
  *
  * The room started as six planes, which was right when it was one box. It stopped being right the
- * moment the arms wanted their own heights — a plane cannot be high over the lava tower and low
- * over the hub — and it broke outright when the surf stem needed its floor 300 units below
- * everything else. So: every surface here is a finite box, positioned from the region extents in
- * lib/arcade.ts.
+ * moment the arms wanted their own heights: a plane cannot be 300 units up over the lava tower, 250
+ * over the bow lane and 108 over the gun range at the same time. So: every surface here is a finite
+ * box, positioned from the region extents in lib/arcade.ts.
  *
  * The two helpers exist so that a wall can never be *nearly* right. Slab takes the span it has to
  * cover rather than a centre and a size, because every gap this room has had — the one above the

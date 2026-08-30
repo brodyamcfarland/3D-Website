@@ -42,14 +42,28 @@ const Svg = ({ children }: { children: React.ReactNode }) => (
 const HAWAII = "#d1495b";
 const TOQUE = "#f6f5f1";
 const COWL = "#23252b";
+const HELM = "#33191a";
+const FLAME_OUT = "#ff4d1a";
+const FLAME_MID = "#ff9f1c";
+const FLAME_TIP = "#ffe9a8";
+const LINCOLN = "#2f6b3a";
+const FEATHER = "#d1495b";
+const MASK = "#14161c";
+const MASK_TRIM = "#48f0ff";
 // Each reward has its own source, so each locked card names only the thing that earns it.
 export const WEENIE_HINT = "Weeny Jump Top 3 to Unlock";
 export const JERSEY_HINT = "Shooters Top 3 to Unlock";
 export const CIG_HINT = 'Press the "Dave Yo" Button to Unlock';
 export const SHADES_HINT = 'Reach the Hall of Fame to Unlock';
+export const FLAME_HINT = "Beat the Lava Run to Unlock";
+export const ROBIN_HINT = "Shoot a Round on the Bow Range to Unlock";
+export const SURFGOD_HINT = "Shoot a Round at the Gun Range to Unlock";
 /** The short version, stamped across the locked card itself. */
 export const CHAMP_RIBBON = "TOP 3";
 export const CIG_RIBBON = "DAVE YO";
+export const FLAME_RIBBON = "LAVA RUN";
+export const ROBIN_RIBBON = "BOW RANGE";
+export const SURFGOD_RIBBON = "GUN RANGE";
 export const SHADES_RIBBON = "HALL OF FAME";
 
 // ---------- hats ----------
@@ -120,6 +134,69 @@ export const HAT_ITEMS: WardrobeItem<HatId>[] = [
         {/* floppy ear */}
         <rect x="20.2" y="9.5" width="3.4" height="9" rx="1.7" fill={darken(color, 0.6)} />
         <circle cx="25.6" cy="11.4" r="1" fill="#1b1b1f" />
+      </Svg>
+    ),
+  },
+  {
+    id: "flame",
+    label: "Flame",
+    locked: true,
+    hint: FLAME_HINT,
+    ribbon: FLAME_RIBBON,
+    fixedColor: true,
+    // head-on, like the batman card: closed helm, lit visor, flame off the crown
+    Thumb: () => (
+      <Svg>
+        <path d="M16 1.5c2.6 3 1.2 5 2.6 6.6 1.2 1.4 3.2 1 3.2 3.4 0 3-2.6 4.5-5.8 4.5S10 14.5 10 11.5c0-3.2 3-3.4 4-5.6.7-1.6.6-3 2-4.4z" fill={FLAME_OUT} />
+        <path d="M16 4.5c1.6 2.4.4 4 1.6 5.4.9 1 2 .9 2 2.6 0 2.1-1.6 3.2-3.6 3.2s-3.6-1.1-3.6-3.2c0-2.2 2-2.4 2.7-4 .5-1.1.4-2.4.9-4z" fill={FLAME_MID} />
+        <path d="M16 8c.9 1.6.2 2.7.9 3.6.4.6.9.6.9 1.4 0 1.1-.8 1.8-1.8 1.8s-1.8-.7-1.8-1.8c0-1.2 1-1.4 1.4-2.3.3-.7.2-1.6.4-2.7z" fill={FLAME_TIP} />
+        <path d="M6 20a10 8 0 0 1 20 0v6H6z" fill={HELM} />
+        <rect x="8.6" y="19.4" width="5.4" height="2.6" rx="0.6" fill="#ffb347" />
+        <rect x="18" y="19.4" width="5.4" height="2.6" rx="0.6" fill="#ffb347" />
+      </Svg>
+    ),
+  },
+  {
+    id: "robin",
+    label: "Robinhood",
+    locked: true,
+    hint: ROBIN_HINT,
+    ribbon: ROBIN_RIBBON,
+    fixedColor: true,
+    // three-quarter view: the swept point and the feather are what name this hat
+    Thumb: () => (
+      <Svg>
+        <path d="M9 6l2.5 9-3.5-1z" fill={FEATHER} />
+        <path d="M10.5 13.5c6-1 10 1.5 12.5 5.5H9z" fill={LINCOLN} />
+        <path d="M8 18a8 6.5 0 0 1 16 0v3H8z" fill={LINCOLN} />
+        <rect x="5.5" y="20" width="21" height="3.4" rx="1.7" fill={darken(LINCOLN)} />
+        <path d="M5.5 21.6h21v1.8a10 4 0 0 1-21 0z" fill={darken(LINCOLN, 0.6)} />
+      </Svg>
+    ),
+  },
+  {
+    // The id is what is stored against a player, so it outlived the game that used to grant it:
+    // this was surf's reward before the gun range took that arm. Renaming it would have taken the
+    // mask off everyone who already owned one.
+    id: "surfgod",
+    label: "Gunslinger",
+    locked: true,
+    hint: SURFGOD_HINT,
+    ribbon: SURFGOD_RIBBON,
+    fixedColor: true,
+    // the mask as worn: dark knit, cyan band, two eye holes and a mouth
+    Thumb: ({ tone }) => (
+      <Svg>
+        <rect x="6" y="4" width="20" height="24" rx="4" fill={MASK} />
+        <rect x="6" y="11" width="20" height="2.4" fill={MASK_TRIM} />
+        {[10.2, 17.4].map((x) => (
+          <g key={x}>
+            <rect x={x} y="15.4" width="4.4" height="3" rx="1.5" fill={tone} />
+            <rect x={x + 1.1} y="15.8" width="2.2" height="2.2" rx="1.1" fill="#111111" />
+          </g>
+        ))}
+        <rect x="12.4" y="22.2" width="7.2" height="3" rx="1.5" fill={tone} />
+        <rect x="14" y="23.4" width="4" height="1.1" rx="0.5" fill="#7a3b2e" />
       </Svg>
     ),
   },

@@ -59,7 +59,7 @@ const ArcadeHud = () => {
         <div className={`border-[#7cff6a]/50 px-6 py-3 ${card}`}>
           <p className="text-xs uppercase tracking-widest text-[#7cff6a]">{run.beatBest ? "New personal best" : race ? "Finished" : "Round over"}</p>
           <p className="font-mono text-3xl font-bold tabular-nums text-white md:text-4xl">{fmtValue(run.game, run.result)}</p>
-          <p className="mt-1 text-xs text-gray-400">Back to the pad to go again</p>
+          <p className="mt-1 text-xs text-gray-400">{race ? "Back to the pad to go again" : "Press the green button to go again"}</p>
         </div>
       )}
 

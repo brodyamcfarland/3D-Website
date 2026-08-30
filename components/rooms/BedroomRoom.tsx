@@ -1,6 +1,6 @@
 import Desk from "../Desk";
 import ArcadeBoard from "../ArcadeBoard";
-import ArcadeSign from "../ArcadeSign";
+import DoorSign from "../DoorSign";
 import Door from "../Door";
 import Fan from "../Fan";
 import Furniture from "../Furniture";
@@ -41,7 +41,7 @@ const BedroomRoom = (_props: RoomProps) => (
     />
     {/* hung on the door slab itself, from a nail in its room-facing face (z = HALF - 2.5), high
         enough to clear the handle — so the door reads as going somewhere rather than out */}
-    <ArcadeSign position={[DOOR_X, 40, HALF - 2.5]} />
+    <DoorSign position={[DOOR_X, 40, HALF - 2.5]} />
     {/* the arcade's leaderboard, on this wall rather than in the arcade: it is what you read on the
         way to the door. Centred on the mini fridge, in the gap between the whiteboard and the door. */}
     <ArcadeBoard position={[FRIDGE_X, 34, HALF - 1.4]} />

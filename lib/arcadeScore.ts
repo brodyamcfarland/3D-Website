@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { getClientId } from "./clientId";
+import { checkArcadeFinish } from "./unlocks";
 
 /**
- * Arcade leaderboards — parkour, the bow range, surf.
+ * Arcade leaderboards — the Lava Run, the bow range, the gun range.
  *
  * A separate module from lib/score.ts on purpose. That one owns a single 512x288 canvas drawn as
  * two columns for the dresser TV; sharing it would mean one style, one size and one redraw cadence
@@ -14,15 +15,25 @@ import { getClientId } from "./clientId";
  * neither imports the other.
  */
 
-export type ArcadeGame = "parkour" | "range" | "surf";
-export const ARCADE_GAMES: ArcadeGame[] = ["parkour", "range", "surf"];
+export type ArcadeGame = "parkour" | "range" | "guns";
+export const ARCADE_GAMES: ArcadeGame[] = ["parkour", "range", "guns"];
 
-/** Parkour and surf are best-TIME boards: lower wins, and the server sorts them ascending. The
- *  range is a best-SCORE board like the hoops one. Getting this backwards would silently crown
- *  whoever was slowest, so it lives in one place that both the client and the API read. */
-export const LOWER_IS_BETTER: Record<ArcadeGame, boolean> = { parkour: true, range: false, surf: true };
+/** The Lava Run is the only best-TIME board left: lower wins, and the server sorts it ascending. Both
+ *  ranges are best-SCORE boards like the hoops one. Getting this backwards would silently crown
+ *  whoever was slowest, so it lives in one place that both the client and the API read — and it is
+ *  what fmtValue reads to decide between printing "42.00s" and printing "420". */
+export const LOWER_IS_BETTER: Record<ArcadeGame, boolean> = { parkour: true, range: false, guns: false };
 
-export const GAME_LABEL: Record<ArcadeGame, string> = { parkour: "PARKOUR", range: "RANGE", surf: "SURF" };
+/**
+ * What the board calls each game. An id IS a Redis key, so the usual move is to leave it alone and
+ * change only the sign — which is why the Lava Run's board is still called "parkour".
+ *
+ * The gun range is the exception, and worth writing down. It replaced surf in the same arm, but surf
+ * was a best-TIME board and this is a best-SCORE one, so reusing "surf" would have left old run
+ * times (tens of thousands of ms) sitting in a ZSET now sorted descending as points — every surfer
+ * permanently top of the gun range. A new id was cheaper than a migration.
+ */
+export const GAME_LABEL: Record<ArcadeGame, string> = { parkour: "LAVA RUN", range: "BOW RANGE", guns: "GUN RANGE" };
 
 export interface ArcadeRow {
   name: string;
@@ -34,7 +45,7 @@ export interface ArcadeRow {
 export const fmtValue = (game: ArcadeGame, v: number) => (LOWER_IS_BETTER[game] ? `${(v / 1000).toFixed(2)}s` : String(Math.round(v)));
 
 type Boards = Record<ArcadeGame, ArcadeRow[]>;
-const EMPTY_BOARDS: Boards = { parkour: [], range: [], surf: [] };
+const EMPTY_BOARDS: Boards = { parkour: [], range: [], guns: [] };
 
 let boards: Boards = EMPTY_BOARDS;
 let mine: Partial<Record<ArcadeGame, number>> = {};
@@ -92,6 +103,9 @@ export const recordArcadeScore = (game: ArcadeGame, value: number) => {
       if (!res.ok) return;
       const data = (await res.json()) as { best?: number };
       if (typeof data.best === "number") mine = { ...mine, [game]: data.best };
+      // The result is on the board now, which is the earliest point a claim would be believed: two
+      // of the rewards are won by finishing a game at all, and the server re-checks that board.
+      checkArcadeFinish(game);
       lastLoad = 0;
       emit();
       void loadArcadeScores();

@@ -6,14 +6,23 @@ export const player = {
   /** basketball currently in the right hand */
   hasBall: false,
   /**
-   * A game has put something chargeable in your hands — the arcade's bow, today.
+   * A game has put something the fire button drives in your hands, and WHAT KIND of trigger it is.
+   *
+   * "draw" charges: hold to wind up, release to loose, and the HUD's power meter means something —
+   * that is the bow. "instant" does not: a pistol is a click, so the meter is suppressed for it.
+   *
+   * A kind rather than a boolean, because the obvious alternative does not work. The gun range tried
+   * to keep the meter off by clearing input.charging every frame, and that silently broke the gun:
+   * releaseThrow() opens with `if (!input.charging) return`, so wiping the flag destroyed the very
+   * press that would have queued the shot. Truthiness is all the boolean callers ever wanted anyway.
    *
    * The draw used to be gated on hasBall or a held phone, which meant the bow could not be drawn
-   * at all: there is no basketball in the arcade, so mouse-down never started a charge and the
+   * at all: no basketball is waiting in the arcade, so mouse-down never started a charge and the
    * touch throw button never appeared either. Player has no business knowing what a bow is, so a
-   * game sets this instead and the same charge path serves both.
+   * game sets this instead and the same path serves all three. The bow reads the charge as a draw;
+   * the pistol takes only the rising edge and clears the flag again, because a gun has no draw.
    */
-  chargeable: false,
+  chargeable: null as null | "draw" | "instant",
   /** performance.now() of the last throw; 0 = never thrown. Recall stays hidden for RECALL_DELAY after one. */
   ballThrownAt: 0,
   /** another player is holding the ball right now — recall must refuse rather than yank it out of their hands */
@@ -40,13 +49,12 @@ export const player = {
  * and clears it.
  *
  * A request rather than a direct call because only the Player owns its physics body — the arcade's
- * games are in a different chunk entirely and have no handle on it. Surf will want the same thing
- * when it lands, which is why this is not parkour-specific.
+ * games are in a different chunk entirely and have no handle on it. Deliberately not named for the
+ * one course that uses it today: it is the generic "put the player over there" channel.
  */
 export const respawn = {
   to: null as null | [number, number, number],
-  /** velocity to arrive with. Surf is unplayable from a standing start — the ramps convert speed,
-   *  they do not create it — so dropping in has to hand you some. */
+  /** Velocity to arrive with, for a course that needs you already moving when you land. */
   vel: null as null | [number, number, number],
 };
 export const requestRespawn = (x: number, y: number, z: number, v?: [number, number, number]) => {

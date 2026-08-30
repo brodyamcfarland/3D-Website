@@ -1,6 +1,8 @@
 import { useBox, useSphere } from "@react-three/cannon";
+import { useEffect } from "react";
 import { Vector3 } from "three";
 import { setQuestAnchor } from "../lib/compass";
+import { registerRim } from "../lib/hoops";
 import { HALF } from "../lib/bedroom";
 
 /**
@@ -30,6 +32,8 @@ const RimCollider = ({ i }: { i: number }) => {
 
 const Hoop = () => {
   useBox(() => ({ type: "Static", position: [HOOP_X, BOARD_Y, HALF - 1.5], args: BOARD }));
+  // the ball is scored by Player, which asks lib/hoops rather than importing a room's geometry
+  useEffect(() => registerRim({ x: RIM_CENTER[0], y: RIM_Y, z: RIM_CENTER[2], r: RIM_R }), []);
   return (
     <group>
       {/* backboard with a target square */}

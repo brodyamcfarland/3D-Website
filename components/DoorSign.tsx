@@ -22,7 +22,13 @@ const TILT = 0.06; // radians the bottom leans into the room
 const CORD_Z = GAP + 0.3; // cord meets the plate at its mid-depth
 const cord = { len: Math.hypot(XE, HANG), angle: Math.atan2(XE, HANG) };
 
-const draw = () => {
+/**
+ * The face. The word is drawn glyph by glyph because canvas has no letter-spacing, and the size is
+ * fitted rather than fixed: "ARCADE" at 62px fills a 512-wide face, and "BRODY'S ROOM" at the same
+ * size would run off both ends of the plate. Shrinking until it fits keeps every sign the same
+ * object with the same plate — only the lettering changes size, which is what a real plaque does.
+ */
+const draw = (word: string) => {
   const c = document.createElement("canvas");
   c.width = CW;
   c.height = CH;
@@ -33,14 +39,27 @@ const draw = () => {
   ctx.fillStyle = "#08070a";
   ctx.fillRect(0, 0, CW, CH);
 
-  // ARCADE, wide-tracked. Drawn glyph by glyph because canvas has no letter-spacing.
-  const word = "ARCADE";
-  const track = 15;
-  ctx.font = `900 62px "Arial Black", Arial, sans-serif`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  const widths = [...word].map((ch) => ctx.measureText(ch).width);
-  const total = widths.reduce((a, b) => a + b, 0) + track * (word.length - 1);
+
+  // widest the lettering may run, leaving a margin of plate either side
+  const MAX = CW - 40;
+  let size = 62;
+  let track = 15;
+  let widths: number[] = [];
+  let total = 0;
+  const measure = () => {
+    ctx.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+    widths = [...word].map((ch) => ctx.measureText(ch).width);
+    total = widths.reduce((a, b) => a + b, 0) + track * (word.length - 1);
+  };
+  measure();
+  while (total > MAX && size > 12) {
+    size -= 2;
+    track = Math.max(4, Math.round(track * 0.94));
+    measure();
+  }
+
   let x = (CW - total) / 2;
   const y = CH / 2 + 2;
   ctx.fillStyle = "#ffffff";
@@ -55,17 +74,18 @@ const draw = () => {
 };
 
 /**
- * Small ARCADE plaque, hung on the door itself from a single nail — a cord to each top corner and
- * the plate tipped out at the bottom, so it reads as something stuck on the door rather than built
- * into the wall above it. Black face, white letters, no trim: the word is the whole sign.
+ * The small plaque hung on a door, naming the room on the other side of it: ARCADE on the bedroom's
+ * door, BRODY'S ROOM on the arcade's. One nail, a cord to each top corner and the plate tipped out
+ * at the bottom, so it reads as something stuck on the door rather than built into the wall above
+ * it. Black face, white letters, no trim: the word is the whole sign.
  *
  * The face is emissive and unlit by the room, which is what makes it legible at night and under a
  * mood colour — the same trick the dresser TV and the stats poster use.
  *
  * `position` is the nail: a point on the door's room-facing surface, and everything hangs off it.
  */
-const ArcadeSign = ({ position, rotationY = Math.PI }: { position: [number, number, number]; rotationY?: number }) => {
-  const tex = useMemo(() => (typeof document === "undefined" ? null : draw()), []);
+const DoorSign = ({ position, rotationY = Math.PI, word = "ARCADE" }: { position: [number, number, number]; rotationY?: number; word?: string }) => {
+  const tex = useMemo(() => (typeof document === "undefined" ? null : draw(word)), [word]);
   if (!tex) return null;
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
@@ -110,4 +130,4 @@ const ArcadeSign = ({ position, rotationY = Math.PI }: { position: [number, numb
   );
 };
 
-export default ArcadeSign;
+export default DoorSign;

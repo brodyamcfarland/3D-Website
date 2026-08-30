@@ -83,7 +83,9 @@ export const ROOMS: Record<RoomId, RoomDef> = {
     spawn: [ARCADE_DOOR_X, PLAYER_R, ARM_Z1 - ARCADE_SPAWN_INSET],
     yaw: 0,
     background: "#07060d",
-    features: { quests: false, ball: false, desk: false, screens: false },
+    // ball: there is no basketball waiting in here, but there is a hoop over the door — R calls the
+    // ball in from wherever it was last left, which is the only way it ever gets to the arcade
+    features: { quests: false, ball: true, desk: false, screens: false },
     load: arcadeChunk,
     Scene: lazy(arcadeChunk),
     Hud: lazy(arcadeHudChunk),

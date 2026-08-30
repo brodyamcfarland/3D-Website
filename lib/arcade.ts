@@ -11,15 +11,15 @@
  *    |  LAVA RUN      |  |  HUB   |  |            BOW RANGE                 |    |  z 40..260
  *    |  (a tall shaft) |  | [DOOR] |  |     (a long, high shooting lane)     |    v
  *    +----------------+  +---++---+  +--------------------------------------+
- *                             ||
- *                             ||  SURF — a deep shaft, floor far below the hub's
- *                             ||  (you drop into it; the ramps descend to the bottom)
- *                             ++
+ *                        |    ||    |
+ *                        |  GUN RANGE — three booths across the mouth and the
+ *                        |  lane running away from them to a backstop wall
+ *                        +----------+
  *
  * Every arm has its OWN floor and ceiling height, which is why the room is built from boxes per
  * region rather than the infinite planes it started with. An infinite plane cannot be high over the
- * lava tower and low over the hub, and it certainly cannot be at y=0 for the hub and y=-300 for the
- * surf pit. The cost is a handful more bodies; the alternative is a flat box with three games in it.
+ * lava tower and low over the gun range's flat, deliberately low roof. The cost is a handful more
+ * bodies; the alternative is a flat box with three games in it.
  *
  * SCALE is set by the movement. A sprint jump covers ~144 units and rises 17 (WALK 80 x 1.8 against
  * JUMP 64 / GRAVITY 120 with FALL_G 1.3 — a shade over a second of airtime).
@@ -50,18 +50,20 @@ export const RIGHT_X1 = 640;
 export const RIGHT_H = 250;
 export const RIGHT_WING = { x0: HUB_X1, x1: RIGHT_X1, z0: ARM_Z0, z1: ARM_Z1 };
 
-// ---------- the stem: surf, a deep shaft you drop into ----------
+// ---------- the stem: the gun range, a flat hall with the booths across its mouth ----------
+/** Wider than the hub, because three booths have to fit side by side across the mouth. */
 export const STEM_X0 = -190;
 export const STEM_X1 = 190;
-// The surf run is 1700 units of travel and 550 of descent, so the stem is a canyon rather than a
-// shaft. It is also wider than the hub: the 45-degree faces need 150 of reach each side.
-export const STEM_Z0 = -1820;
-/** The stem's floor is far below the rest of the building — the ramps descend the whole way. */
-export const STEM_FLOOR = -730;
-export const STEM_CEIL = 280;
-/** How far the hub's floor reaches into the stem before the drop begins: the balcony you stand on
- *  to look down the shaft, and where the surf start pad lives. */
-export const STEM_LEDGE_Z = 0;
+/** Exactly as long as the bow range is: the two shooting halls are a matched pair, and a lane you
+ *  can see the end of is what makes a range read as a range rather than a tunnel. */
+export const STEM_Z0 = ARM_Z0 - (RIGHT_X1 - HUB_X1);
+/**
+ * Deliberately the LOWEST roof in the building. The other two arms are shafts you look up — the
+ * lava tower is 300 and the bow lane 250 — and copying that here made the range read as a cavern
+ * with some targets in it. An indoor range is a low, flat, hard-ceilinged room, and the ceiling is
+ * most of what says so.
+ */
+export const STEM_H = 108;
 export const STEM_WING = { x0: STEM_X0, x1: STEM_X1, z0: STEM_Z0, z1: ARM_Z0 };
 
 /** How high the overhead lights hang. Fixed rather than tied to a ceiling: the arms are tall so the

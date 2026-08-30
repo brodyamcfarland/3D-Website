@@ -326,7 +326,7 @@ const CharacterGate = () => {
   const unlockedHatIds = unlockedHats(unlocks);
   const unlockedTopIds = unlockedTops(unlocks);
   // NEW clears per item as soon as you put it on (see lib/unlocks.ts)
-  const newIds = (["weenie", "jersey"] as const).filter(isNewUnlock);
+  const newIds = (["weenie", "flame", "robin", "surfgod", "jersey"] as const).filter(isNewUnlock);
 
   // dev only: offer the accounts already in the DB instead of forcing a fresh character
   useEffect(() => {

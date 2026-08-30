@@ -1,4 +1,4 @@
-import { Physics } from "@react-three/cannon";
+import { Physics, useContactMaterial } from "@react-three/cannon";
 import { Canvas } from "@react-three/fiber";
 import { Dispatch, SetStateAction, Suspense } from "react";
 import { QualityContext, useQuality } from "../lib/quality";
@@ -8,10 +8,35 @@ import RemotePlayers from "./RemotePlayers";
 import PromptLabel from "./PromptLabel";
 import RoomPreload from "./RoomPreload";
 import { MoodAmbient } from "./MoodLights";
+import { MAT_GROUND, MAT_PLAYER } from "../lib/collision";
 
 interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;
 }
+
+/**
+ * The player-against-the-world contact, registered as a PAIR.
+ *
+ * This has to be said out loud, because cannon resolves a contact in two steps and both matter:
+ *
+ *   1. currentContactMaterial = registered pair (bodyA, bodyB) || world.defaultContactMaterial
+ *   2. ...but if BOTH bodies carry a material with its own friction / restitution >= 0, those two
+ *      numbers are multiplied together and used instead (see createFrictionEquationsFromContact and
+ *      the restitution line in World.step).
+ *
+ * Step 2 is what used to hold the player still: the body and every floor both carried a literal
+ * { friction: 0, restitution: 0 }, so 0 x 0 came out of the multiply. Named materials carry -1 for
+ * both, which skips step 2 — and the world default is deliberately bouncy (0.5) and draggy (0.45)
+ * because the BASKETBALL wants it that way. The player must not have it: STICK pulls the body into
+ * the floor every step, and a floor that hands that back is exactly the shake this room used to
+ * have. So the pair is registered here, with the numbers the player used to get by accident.
+ *
+ * Inside <Physics>, because useContactMaterial posts to the worker that owns the world.
+ */
+const WorldContacts = () => {
+  useContactMaterial(MAT_PLAYER, MAT_GROUND, { friction: 0, restitution: 0 });
+  return null;
+};
 
 // Hoisted to module scope on purpose. <Physics> re-posts setGravity / setIterations to the physics
 // worker whenever a prop's *identity* changes, and an inline array or object literal is a new identity
@@ -55,6 +80,7 @@ const Scene = ({ setLoading }: Props) => {
             at a doorway. Rooms unmount their own colliders instead: cannon's useBody cleanup calls
             removeBodies for each of them, so nothing is left behind. */}
         <Physics gravity={GRAVITY_V} allowSleep iterations={q.tier === "low" ? 5 : 8} broadphase="SAP" defaultContactMaterial={CONTACT}>
+          <WorldContacts />
           {/*
             The room gets its OWN Suspense boundary, keyed by room. Both halves are load-bearing.
 

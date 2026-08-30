@@ -1,8 +1,10 @@
 import Door from "../Door";
+import DoorSign from "../DoorSign";
 import GamePoster, { type PosterSpec } from "./GamePoster";
 import ParkourCourse from "./ParkourCourse";
-import SurfCourse from "./SurfCourse";
+import GunRange, { DESK_Z } from "./GunRange";
 import ArrowRange from "./ArrowRange";
+import ArcadeHoop from "./ArcadeHoop";
 import { Ceiling, Floor, WallX, WallZ } from "./ArcadeShell";
 import {
   ARCADE_DOOR_X,
@@ -16,9 +18,7 @@ import {
   LEFT_X0,
   RIGHT_H,
   RIGHT_X1,
-  STEM_CEIL,
-  STEM_FLOOR,
-  STEM_LEDGE_Z,
+  STEM_H,
   STEM_X0,
   STEM_X1,
   STEM_Z0,
@@ -29,11 +29,14 @@ import type { RoomProps } from "../../lib/rooms";
 /**
  * The arcade: a T-shaped hall with a game in each arm.
  *
- * Every surface is a finite box (see ArcadeShell) because the arms do not share a ceiling and the
- * surf stem does not share a floor. The wall list below is exhaustive on purpose — it reads as a
- * boundary you can check down, since every hole this room has had came from a segment nobody listed.
+ * Every surface is a finite box (see ArcadeShell) because the arms do not share a ceiling: the lava
+ * tower is 300 tall, the bow lane 250, and the gun range a deliberately low 108. The wall list below
+ * is exhaustive on purpose — it reads as a boundary you can check down, since every hole this room
+ * has had came from a segment nobody listed.
  *
- * The one deliberate opening is the stem's mouth above the ledge. That is where you drop into surf.
+ * The one deliberate opening is the stem's mouth, which is the way into the gun range. It is only as
+ * wide as the hub, so the stem's outer thirds sit behind the two arms' far walls — that is not a
+ * hole, it is what makes walking in feel like walking through a door rather than into a field.
  */
 
 /** The doorway opening, sized to the door frame and no larger. */
@@ -55,27 +58,27 @@ const PARKOUR_POSTER: PosterSpec = {
 
 const RANGE_POSTER: PosterSpec = {
   title: "BOW RANGE",
-  tagline: "sixty seconds, as many points as you can",
+  tagline: "sixty seconds, shoot the cans off the pegs",
   steps: [
-    "Press E at the line to take the bow and start the round.",
+    "Press E on the green button. The bow comes with it.",
     "Hold to draw, release to loose. A full draw flies flatter.",
-    "Arrows drop over distance. Aim high for the far targets.",
-    "The gold centre scores most, and distance is worth more.",
+    "Cans stand on a peg for ten seconds, then move.",
+    "Spicy water beats beer, and the far pegs pay triple.",
   ],
   scoring: "HIGHEST SCORE IN A ROUND",
   accent: "#7cff6a",
 };
 
-const SURF_POSTER: PosterSpec = {
-  title: "SURF",
-  tagline: "ride the ramps to the bottom",
+const GUNS_POSTER: PosterSpec = {
+  title: "GUN RANGE",
+  tagline: "sixty seconds, three booths, one pistol",
   steps: [
-    "Press E on the pad to drop into the shaft.",
-    "The ramps are frictionless. You will not stop, so do not try.",
-    "Hold a strafe key and turn into it — that is what holds you up.",
-    "Land on the pad at the bottom. Miss it and you start again.",
+    "Press E on the green button at the desk. The pistol comes with it.",
+    "Take any booth. Every lane is scored, so shoot whichever you like.",
+    "Steel shatters, silhouettes fold, and the movers need leading.",
+    "Down the lane pays triple, and the red centre pays double.",
   ],
-  scoring: "FASTEST TIME DOWN",
+  scoring: "HIGHEST SCORE IN A ROUND",
   accent: "#48f0ff",
 };
 
@@ -83,17 +86,17 @@ const ArcadeRoom = (_props: RoomProps) => (
   <>
     {/* ---------- floors ---------- */}
     {/* The hub floor runs the STEM width, not its own: the stem is wider than the hub, which left
-        an unfloored pocket either side of the ledge that you could walk into and fall through. */}
-    <Floor x={[STEM_X0, STEM_X1]} z={[STEM_LEDGE_Z, ARM_Z1]} y={0} />
+        an unfloored pocket either side of the mouth that you could walk into and fall through. It
+        now runs the whole length of the range as one slab — the building is all on one level. */}
+    <Floor x={[STEM_X0, STEM_X1]} z={[STEM_Z0, ARM_Z1]} y={0} />
     <Floor x={[LEFT_X0, HUB_X0]} z={[ARM_Z0, ARM_Z1]} y={0} />
     <Floor x={[HUB_X1, RIGHT_X1]} z={[ARM_Z0, ARM_Z1]} y={0} />
-    <Floor x={[STEM_X0, STEM_X1]} z={[STEM_Z0, STEM_LEDGE_Z]} y={STEM_FLOOR} />
 
     {/* ---------- ceilings, one per arm ---------- */}
     <Ceiling x={[HUB_X0, HUB_X1]} z={[ARM_Z0, ARM_Z1]} y={HUB_H} />
     <Ceiling x={[LEFT_X0, HUB_X0]} z={[ARM_Z0, ARM_Z1]} y={LEFT_H} />
     <Ceiling x={[HUB_X1, RIGHT_X1]} z={[ARM_Z0, ARM_Z1]} y={RIGHT_H} />
-    <Ceiling x={[STEM_X0, STEM_X1]} z={[STEM_Z0, ARM_Z0]} y={STEM_CEIL} />
+    <Ceiling x={[STEM_X0, STEM_X1]} z={[STEM_Z0, ARM_Z0]} y={STEM_H} />
 
     {/* ---------- the near wall, with the doorway ---------- */}
     <WallZ x={[LEFT_X0, -DOOR_GAP]} y={[0, LEFT_H]} z={ARM_Z1} t={WALL_T} />
@@ -113,14 +116,15 @@ const ArcadeRoom = (_props: RoomProps) => (
         climb the lava tower, step out over the hub's roof and walk into the range. */}
     <WallX z={[ARM_Z0, ARM_Z1]} y={[HUB_H, LEFT_H]} x={HUB_X0} t={WALL_T} />
     <WallX z={[ARM_Z0, ARM_Z1]} y={[HUB_H, RIGHT_H]} x={HUB_X1} t={WALL_T} />
-    <WallZ x={[STEM_X0, STEM_X1]} y={[HUB_H, STEM_CEIL]} z={ARM_Z0} t={WALL_T} />
+    {/* The range roof is the low one, so this closes the band between it and the hub ceiling — the
+        opposite way round from the arms, and the reason walking in feels like ducking through. */}
+    <WallZ x={[STEM_X0, STEM_X1]} y={[STEM_H, HUB_H]} z={ARM_Z0} t={WALL_T} />
 
-    {/* ---------- the stem: a deep shaft, walls floor to roof ---------- */}
-    <WallX z={[STEM_Z0, ARM_Z0]} y={[STEM_FLOOR, STEM_CEIL]} x={STEM_X0} t={WALL_T} />
-    <WallX z={[STEM_Z0, ARM_Z0]} y={[STEM_FLOOR, STEM_CEIL]} x={STEM_X1} t={WALL_T} />
-    <WallZ x={[STEM_X0, STEM_X1]} y={[STEM_FLOOR, STEM_CEIL]} z={STEM_Z0} t={WALL_T} />
-    {/* the cliff under the ledge — the hub's floor has to stop somewhere, and this is its face */}
-    <WallZ x={[STEM_X0, STEM_X1]} y={[STEM_FLOOR, 0]} z={STEM_LEDGE_Z} t={WALL_T} />
+    {/* ---------- the stem: the range hall, walls floor to its own low roof ---------- */}
+    <WallX z={[STEM_Z0, ARM_Z0]} y={[0, STEM_H]} x={STEM_X0} t={WALL_T} />
+    <WallX z={[STEM_Z0, ARM_Z0]} y={[0, STEM_H]} x={STEM_X1} t={WALL_T} />
+    {/* the far end: what the range is shooting into */}
+    <WallZ x={[STEM_X0, STEM_X1]} y={[0, STEM_H]} z={STEM_Z0} t={WALL_T} />
 
     {/* ---------- light ---------- */}
     {[-1, 0, 1].map((s) => (
@@ -141,20 +145,25 @@ const ArcadeRoom = (_props: RoomProps) => (
     ))}
     <hemisphereLight args={["#6a5aa0", "#1a1428", 0.5]} />
 
-    {/* a skirting line round the hub, which is most of what stops a dark hall reading as a void */}
-    <mesh position={[0, 2, ARM_Z1 - 3]}>
-      <boxGeometry args={[HUB_X1 - HUB_X0, 1.2, 0.5]} />
-      <meshStandardMaterial color="#ff4fd8" emissive="#ff4fd8" emissiveIntensity={2} toneMapped={false} />
-    </mesh>
-
     <ParkourCourse />
     <ArrowRange />
-    <SurfCourse />
+    <GunRange />
+
+    {/* the second hoop, over the door home — same ball, same points as the bedroom's */}
+    <ArcadeHoop />
 
     {/* ---------- signage: square to the room, one per arm ---------- */}
     <GamePoster position={[-104, 0, 200]} rotationY={Math.PI / 2} spec={PARKOUR_POSTER} />
     <GamePoster position={[104, 0, 200]} rotationY={-Math.PI / 2} spec={RANGE_POSTER} />
-    <GamePoster position={[-60, 0, 26]} rotationY={0} spec={SURF_POSTER} />
+    {/* The range's board goes inside it, on the left-hand wall of the walkway BEHIND the firing
+        line: the stem mouth has no wall to hang a sign on, a sign in the hub would face the wrong
+        arm, and a freestanding board downrange would be a thing you shoot rather than read. */}
+    {/* beside the range desk and square to the door, so the rules are next to the button that
+        starts them rather than down the wall where you read them after the fact */}
+    <GamePoster position={[-44, 0, DESK_Z + 2]} rotationY={0} spec={GUNS_POSTER} />
+
+    {/* the twin of the ARCADE plaque on the bedroom's side of this door, naming where it goes */}
+    <DoorSign position={[ARCADE_DOOR_X, 40, ARM_Z1 - 2.5]} word="BRODY'S ROOM" />
 
     <Door
       name="bedroom_door"

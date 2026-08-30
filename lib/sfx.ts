@@ -21,6 +21,8 @@ const DEFAULT_VOLUME: Record<string, number> = {
   cheer: 0.5,
   click: 0.5,
   quest: 0.22,
+  shot: 0.34, // fired several times a second at the range, so it sits well under the rest
+  plink: 0.42,
 };
 
 // bounces come from physics collisions, which can fire in bursts — throttle them

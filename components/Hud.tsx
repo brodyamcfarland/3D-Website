@@ -72,13 +72,15 @@ interface Props {
 
 const card = "rounded-2xl border border-white/10 bg-black/70 shadow-lg shadow-black/40 backdrop-blur-md";
 
-/** Shot power meter; polls the charge each frame while the throw button is held. */
+/** Shot power meter; polls the charge each frame while the throw button is held. Skipped entirely
+ *  for a weapon whose trigger is instant — a pistol has nothing to wind up, so a filling bar would
+ *  be describing a mechanic that is not there. */
 const PowerBar = () => {
   const [level, setLevel] = useState(0);
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      setLevel(input.charging ? chargeLevel() : 0);
+      setLevel(input.charging && player.chargeable !== "instant" ? chargeLevel() : 0);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -711,7 +713,7 @@ const Hud = ({ loading }: Props) => {
 
       {gateOpen && <CharacterGate />}
 
-      {/* top 3 on either board → the champion gear appears in the wardrobe */}
+      {/* an unlock earned → the gear appears in the wardrobe */}
       {earned && (
         <button
           onClick={() => {
@@ -721,11 +723,35 @@ const Hud = ({ loading }: Props) => {
           className="pointer-events-auto absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded-2xl border border-[#d4af37]/60 bg-black/80 px-6 py-3 text-center backdrop-blur-md transition hover:bg-black/90"
         >
           <p className="text-lg font-bold tracking-wide text-[#d4af37]">
-            {earned === "weenie" ? "Weeny Jump Top 3 !" : earned === "jersey" ? "Shooters Top 3 !" : earned === "shades" ? "Hall of Fame !" : "Dave Yo !"}
+            {earned === "weenie"
+              ? "Weeny Jump Top 3 !"
+              : earned === "jersey"
+                ? "Shooters Top 3 !"
+                : earned === "flame"
+                  ? "Lava Run Beaten !"
+                  : earned === "robin"
+                    ? "Bow Range Shot !"
+                    : earned === "surfgod"
+                      ? "Gun Range Shot !"
+                      : earned === "shades"
+                    ? "Hall of Fame !"
+                    : "Dave Yo !"}
           </p>
           <p className="text-xs text-gray-300">
-            {earned === "weenie" ? "The weenie hat" : earned === "jersey" ? "The WEENIE 69 jersey" : earned === "shades" ? "The shades" : "The cigarette"} is in
-            your wardrobe — tap to put it on
+            {earned === "weenie"
+              ? "The weenie hat"
+              : earned === "jersey"
+                ? "The WEENIE 69 jersey"
+                : earned === "flame"
+                  ? "The flame helmet"
+                  : earned === "robin"
+                    ? "The Robinhood hat"
+                    : earned === "surfgod"
+                      ? "The Gunslinger mask"
+                      : earned === "shades"
+                        ? "The shades"
+                        : "The cigarette"}{" "}
+            is in your wardrobe — tap to put it on
           </p>
         </button>
       )}

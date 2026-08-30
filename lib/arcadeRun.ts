@@ -4,10 +4,10 @@ import { LOWER_IS_BETTER, recordArcadeScore, type ArcadeGame } from "./arcadeSco
 /**
  * The clock and the scoreboard for a run, shared by all three games.
  *
- * Two shapes of game go through here. Parkour and surf are races: the run ends when you cross
- * something and the score IS the elapsed time. The range is a round: it ends on its own clock and
- * the score is the points you put up before it did. LOWER_IS_BETTER in lib/arcadeScore.ts already
- * knows which is which, so this reads it rather than keeping a second copy that could disagree.
+ * Two shapes of game go through here. The Lava Run is a race: it ends when you cross something and
+ * the score IS the elapsed time. Both ranges are rounds: they end on their own clock and the score
+ * is the points you put up before it did. LOWER_IS_BETTER in lib/arcadeScore.ts already knows which
+ * is which, so this reads it rather than keeping a second copy that could disagree.
  *
  * Elapsed time is deliberately not React state. A running clock in state re-renders the overlay
  * sixty times a second and costs frames in the very game it is measuring; the HUD reads elapsed()
@@ -98,7 +98,7 @@ export const finishRun = (best: number | undefined) => {
   clearLater(DONE_SHOW_MS);
 };
 
-/** Fell in the lava, missed the ramp. Nothing is submitted. */
+/** Fell in the lava. Nothing is submitted. */
 export const failRun = () => {
   if (snap.state !== "running") return;
   snap = { game: snap.game, state: "failed", result: null, points: 0, beatBest: false };

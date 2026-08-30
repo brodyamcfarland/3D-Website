@@ -11,8 +11,8 @@ import { bump } from "./stats";
  * the server that decides whether a claim is deserved (it re-checks the leaderboard — see
  * pages/api/unlocks.ts). Nothing here can grant an item on its own.
  *
- * Each item has its own board — the dachshund hat comes from Weeny Jump, the jersey from hoops —
- * which is what the locked wardrobe cards promise.
+ * Each item has its own source — the dachshund hat comes from Weeny Jump, the jersey from hoops, the
+ * flame helmet from beating the Lava Run — which is what the locked wardrobe cards promise.
  *
  * Unlocks are permanent. Placing top 3 once earns the item for good; being knocked off the board
  * later never takes it back.
@@ -62,7 +62,7 @@ const apply = (next: Unlocks) => {
 
 // ---------- the "you won something" banner ----------
 /** Which reward the banner is currently announcing. */
-export type EarnedId = "weenie" | "jersey" | "cig" | "shades";
+export type EarnedId = "weenie" | "jersey" | "cig" | "flame" | "robin" | "surfgod" | "shades";
 /** The banner takes over the top of the screen, so it clears itself rather than sitting there.
  *  Matches the Hall of Fame banner in Hud.tsx. */
 const BANNER_MS = 7_000;
@@ -121,14 +121,15 @@ export const availableHats = () => unlockedHats(unlocks);
 export const availableTops = () => unlockedTops(unlocks);
 
 /** True once every reward has been earned — nothing left to ask the server about. */
-const allEarned = () => !!unlocks.weenie && !!unlocks.jersey && !!unlocks.cig && !!unlocks.shades;
+const allEarned = () =>
+  !!unlocks.weenie && !!unlocks.jersey && !!unlocks.cig && !!unlocks.flame && !!unlocks.robin && !!unlocks.surfgod && !!unlocks.shades;
 
 /**
  * The load-time catch-up claim is throttled, because most visitors will never earn anything: without
  * this, `allEarned()` stays false forever and every single visit spends a POST plus its Redis reads
  * against the daily API budget. Twice a day is plenty — earning something in-session claims
- * immediately through checkRank / the Hall of Fame hook, so this only exists to catch a player who
- * qualified before the unlock existed.
+ * immediately through checkRank / checkArcadeFinish / the Hall of Fame hook, so this only exists to
+ * catch a player who qualified before the unlock existed.
  */
 const CATCH_UP_KEY = "unlocks:tried";
 const CATCH_UP_MS = 12 * 60 * 60 * 1000;
@@ -210,6 +211,30 @@ export const claimUnlocks = async () => {
 export const checkRank = (game: ChampGame, rank: number | null | undefined) => {
   if (typeof rank !== "number" || rank >= CHAMP_RANK) return;
   if (game === "weeny" ? unlocks.weenie : unlocks.jersey) return;
+  void claimUnlocks();
+};
+
+/**
+ * Gear won by *playing* an arcade game rather than placing on its board: one reward per game, so
+ * the arcade dresses you as you clear it. Keyed by BOARD ID, because the board is also the proof —
+ * a time or a score only lands there when the game was actually completed.
+ *
+ * Which means a board that gets renamed has to be renamed here too, and nothing will tell you if it
+ * is not: checkArcadeFinish takes a string and quietly no-ops on an id it does not recognise, so a
+ * stale key here is a reward that simply stops being granted. The Gunslinger kept its "surfgod" id
+ * when surf became the gun range — an id is what is stored against a player, and nobody should lose
+ * an item to a rename — but its SOURCE moved to the "guns" board.
+ */
+const FINISH_REWARD = { parkour: "flame", range: "robin", guns: "surfgod" } as const;
+
+/**
+ * Called once a run's result has been accepted by its board. No rank test, but the server still
+ * re-checks the board itself, so this has to run AFTER the score is in (see recordArcadeScore's
+ * response handler, not the finish itself).
+ */
+export const checkArcadeFinish = (game: string) => {
+  const id = FINISH_REWARD[game as keyof typeof FINISH_REWARD];
+  if (!id || unlocks[id]) return;
   void claimUnlocks();
 };
 

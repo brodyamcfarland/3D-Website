@@ -11,18 +11,18 @@ const POINTS_PER_BASKET = 2; // server-decided; the client only reports "I score
 const WEENY_MAX = 99999; // sanity cap on a submitted run
 
 // ---------- arcade boards ----------
-// Separate ZSETs, and crucially a separate SORT: parkour and surf store a run time in ms, where the
-// lowest wins, so they are written with ZADD LT and read ascending. The range stores points like the
-// hoops board. Reading these is opt-in via ?board=arcade rather than folded into the default GET —
+// Separate ZSETs, and crucially a separate SORT: parkour stores a run time in ms, where the lowest
+// wins, so it is written with ZADD LT and read ascending. Both ranges store points like the hoops
+// board. Reading these is opt-in via ?board=arcade rather than folded into the default GET —
 // the bedroom marquee and the dresser TV want different data, and every extra ZSET on the default
 // path would be Redis commands spent on every visitor whether they look at the board or not.
-const ARCADE_KEYS = { parkour: "scores:parkour", range: "scores:range", surf: "scores:surf" } as const;
+const ARCADE_KEYS = { parkour: "scores:parkour", range: "scores:range", guns: "scores:guns" } as const;
 type ArcadeGame = keyof typeof ARCADE_KEYS;
-const ARCADE_LOWER: Record<ArcadeGame, boolean> = { parkour: true, range: false, surf: true };
+const ARCADE_LOWER: Record<ArcadeGame, boolean> = { parkour: true, range: false, guns: false };
 const isArcadeGame = (v: unknown): v is ArcadeGame => typeof v === "string" && v in ARCADE_KEYS;
 /** Sanity bounds. A time board especially needs a floor, or a client can post 1 ms and own it. */
-const ARCADE_MIN: Record<ArcadeGame, number> = { parkour: 1500, range: 1, surf: 2000 };
-const ARCADE_MAX: Record<ArcadeGame, number> = { parkour: 600_000, range: 99_999, surf: 600_000 };
+const ARCADE_MIN: Record<ArcadeGame, number> = { parkour: 1500, range: 1, guns: 1 };
+const ARCADE_MAX: Record<ArcadeGame, number> = { parkour: 600_000, range: 99_999, guns: 99_999 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const db = getRedis();

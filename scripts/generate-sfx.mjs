@@ -281,3 +281,37 @@ for (const [name, thump] of [["step1", 72], ["step2", 56]]) {
   }
   save("click", out);
 }
+
+// ---------- shot: a pistol crack — broadband snap, muzzle thump, concrete room tail ----------
+// The gun range is indoors, so the report is only half the sound: the rest is the crack coming back
+// off the walls a few milliseconds later. Without that tail it reads as a toy.
+{
+  const N = seconds(0.34);
+  const lp = lowpass(5200);
+  const room = lowpass(1500);
+  const out = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const t = i / SR;
+    const n = Math.random() * 2 - 1;
+    const crack = lp(n) * Math.exp(-t * 150); // gone in ~25ms; this is the whole "snap"
+    const f = 170 * Math.exp(-t * 22) + 55; // the pressure wave sliding down as it leaves the muzzle
+    const thump = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 30) * 0.8;
+    out[i] = Math.tanh((crack + thump + room(n) * Math.exp(-t * 11) * 0.22) * 1.4) * 0.85;
+  }
+  save("shot", out);
+}
+
+// ---------- plink: a steel plate taking a hit and ringing off its hanger ----------
+{
+  const N = seconds(0.5);
+  const out = new Float32Array(N);
+  // Deliberately inharmonic: a struck plate is not a note, and evenly spaced partials sound like one.
+  const partials = [[1180, 1], [1790, 0.6], [2630, 0.35], [3910, 0.18]];
+  for (let i = 0; i < N; i++) {
+    const t = i / SR;
+    let s = (Math.random() * 2 - 1) * Math.exp(-t * 400) * 0.7; // the strike itself, under the ring
+    for (const [f, a] of partials) s += Math.sin(2 * Math.PI * f * t) * a * Math.exp(-t * (5 + f / 900));
+    out[i] = Math.tanh(s * 0.8) * 0.6;
+  }
+  save("plink", out);
+}
