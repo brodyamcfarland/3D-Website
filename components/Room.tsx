@@ -3,6 +3,7 @@ import { MeshReflectorMaterial, RoundedBox, useGLTF, useTexture } from "@react-t
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CanvasTexture, Group, Mesh, MeshStandardMaterial, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from "three";
+import { DOOR_W, DOOR_X, HALF, ROOM, TRAP, TRAP_POS, WALL_H } from "../lib/bedroom";
 import { playerPos } from "../lib/input";
 import { registerInteractable } from "../lib/interact";
 import { getViewing, player, startAction } from "../lib/player";
@@ -29,13 +30,6 @@ import MoodSwitch from "./MoodSwitch";
  *   near wall  = +z  → the entry door sits in the right-hand corner (see Door.tsx / DOOR_X)
  * Ceiling fan in the middle, four recessed can lights in a square.
  */
-export const ROOM = 200;
-export const WALL_H = 60;
-export const HALF = ROOM / 2;
-export const DOOR_X = 70; // entry door centre along the +z wall
-export const DOOR_W = 25; // door slab width
-export const TRAP: [number, number] = [30, 30]; // ceiling trapdoor size (the Fan drops the skill balls through it)
-export const TRAP_POS: [number, number] = [0, -38]; // x, z of the trapdoor centre
 const BASEBOARD = 4;
 const CROWN = 3.5; // crown molding height
 
@@ -43,12 +37,22 @@ const WALL_COLOR = "#bcd3e6"; // light blue
 const TRIM_COLOR = "#f4eee4";
 const CEILING_COLOR = "#ffffff";
 
+/**
+ * Contact material shared by the room's surfaces and the player body. Cannon only honours a body's own
+ * friction / restitution when *both* bodies in a contact carry a material, so tagging these two — and
+ * nothing else — leaves every other pair (the ball on the floor, above all) on the world's bouncy default.
+ * Zero restitution is what keeps standing still perfectly still: the small downward pull the player's
+ * ground check leans on the floor came back as a rebound every step, i.e. as a pixel of shimmer.
+ */
+export const GROUND_MAT = { friction: 0, restitution: 0 };
+
 // ---------- floor / ceiling / walls ----------
 const Floor = () => {
   const q = useQuality();
   const [ref] = usePlane<Mesh>(() => ({
     type: "Static",
     rotation: [-Math.PI / 2, 0, 0],
+    material: GROUND_MAT, // no bounce and no drag under the player; the ball still uses the world default
   }));
   const wood = useTexture(`/textures/room/wood_${q.tex}.jpg`, (t) => {
     t.wrapS = t.wrapT = RepeatWrapping;
@@ -101,7 +105,7 @@ const wallMat = <meshStandardMaterial color={WALL_COLOR} roughness={0.95} />;
 
 const Wall = ({ position, rotation, cutout, baseboardGap, children }: WallProps) => {
   // the physics plane is invisible; the visible wall is one plane, or four panels around the cutout
-  const [ref] = usePlane<Mesh>(() => ({ type: "Static", position, rotation }));
+  const [ref] = usePlane<Mesh>(() => ({ type: "Static", position, rotation, material: GROUND_MAT })); // see GROUND_MAT: slide along walls, don't stick or bounce off them
   const panels: [number, number, number, number][] = cutout
     ? (() => {
         const [cx, cy, cw, ch] = cutout;

@@ -1,7 +1,7 @@
 import { useBox, useSphere } from "@react-three/cannon";
 import { Vector3 } from "three";
 import { setQuestAnchor } from "../lib/compass";
-import { HALF } from "./Room";
+import { HALF } from "../lib/bedroom";
 
 /**
  * Mini basketball hoop on the near wall (+z), between the mini fridge and the side table.

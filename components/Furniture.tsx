@@ -15,7 +15,7 @@ import { timeAgo } from "../lib/timeAgo";
 import { playerPos } from "../lib/input";
 import { AvatarFigure, NamePlate } from "./avatarPieces";
 import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds } from "../lib/whiteboardShared";
-import { DOOR_X, HALF, WALL_H } from "./Room";
+import { DOOR_X, HALF, WALL_H } from "../lib/bedroom";
 
 /**
  * Bedroom furniture along the near wall (+z), to the left of the entry door:

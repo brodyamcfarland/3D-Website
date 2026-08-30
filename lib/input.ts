@@ -6,7 +6,8 @@ export const input = {
   right: 0, // -1..1 (A/D or joystick)
   yawDelta: 0, // accumulated look deltas since last frame (pixels)
   pitchDelta: 0,
-  jump: false,
+  jump: false, // a jump press waiting to be consumed (the Player buffers it)
+  jumpHeld: false, // jump key / button still down: holds the full arc, and hops again on landing
   /** throw released; `throwPower` holds the charge (0..1) */
   throwQueued: false,
   throwPower: 0,

@@ -10,7 +10,7 @@ import { playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
 import { availableIn, completeQuest, questAvailable, useQuests } from "../lib/quests";
-import { ROOM, TRAP, TRAP_POS, WALL_H } from "./Room";
+import { ROOM, TRAP, TRAP_POS, WALL_H } from "../lib/bedroom";
 import SkillsBalls from "./SkillsBalls";
 
 /**

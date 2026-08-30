@@ -9,7 +9,7 @@ import { cursor, desk, DESK_TRAVEL, VDESK } from "../lib/desk";
 import { player } from "../lib/player";
 import { registerInteractable } from "../lib/interact";
 import { completeQuest } from "../lib/quests";
-import { HALF } from "./Room";
+import { HALF } from "../lib/bedroom";
 
 /**
  * Standing desk against the far wall (-z), on the right-hand side, clear of the window.

@@ -100,6 +100,16 @@ const TouchControls = () => {
             onPointerDown={(e) => {
               e.stopPropagation();
               input.jump = true;
+              input.jumpHeld = true; // held = full arc, and it keeps hopping while the thumb stays down
+            }}
+            onPointerUp={() => {
+              input.jumpHeld = false;
+            }}
+            onPointerCancel={() => {
+              input.jumpHeld = false;
+            }}
+            onPointerLeave={() => {
+              input.jumpHeld = false;
             }}
           >
             <TbArrowUp size={22} />

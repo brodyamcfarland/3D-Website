@@ -7,7 +7,7 @@ import Desk from "./Desk";
 import Fan from "./Fan";
 import Furniture from "./Furniture";
 import Hoop from "./Hoop";
-import Player from "./Player";
+import Player, { GRAVITY } from "./Player";
 import RemotePlayers from "./RemotePlayers";
 import PromptLabel from "./PromptLabel";
 import { MoodAmbient } from "./MoodLights";
@@ -39,7 +39,7 @@ const Scene = ({ setLoading, children }: Props) => {
           {/* Room scale is ~6 cm per unit, so realistic gravity is far stronger than the -60 this started at.
               -120 keeps throws snappy instead of floaty; throw/jump speeds in Player.tsx are tuned to match. */}
           <Physics
-            gravity={[0, -120, 0]}
+            gravity={[0, -GRAVITY, 0]}
             allowSleep
             iterations={q.tier === "low" ? 5 : 8}
             broadphase="SAP"

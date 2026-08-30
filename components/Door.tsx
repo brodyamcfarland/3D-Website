@@ -8,7 +8,7 @@ import { registerInteractable } from "../lib/interact";
 import { go } from "../lib/navigate";
 import { getViewing, player } from "../lib/player";
 import { PORTFOLIO_URL } from "../lib/portfolio";
-import { DOOR_W, DOOR_X, HALF } from "./Room";
+import { DOOR_W, DOOR_X, HALF } from "../lib/bedroom";
 
 const rayCentre = new Vector2(0, 0);
 

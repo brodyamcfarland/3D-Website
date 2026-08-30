@@ -27,7 +27,8 @@ import { DESK_MOUSE } from "./Desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import { PHONE_SCALE } from "./Phone";
 import PhoneModel from "./PhoneModel";
-import { DOOR_X, HALF } from "./Room";
+import { DOOR_X, HALF } from "../lib/bedroom";
+import { GROUND_MAT } from "./Room";
 
 interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;
@@ -44,7 +45,23 @@ export const GROUP_REMOTE = 8;
 export const PLAYER_R = 10; // physics sphere radius
 const EYE = 29; // eye height above the floor
 const WALK = 80;
-const JUMP = 64; // tuned to the -120 gravity in Scene.tsx (same apex height as 45 was at -60, half the hang time)
+/** World gravity magnitude, in units/s². Scene.tsx feeds it to the physics world; the jump integrates against it. */
+export const GRAVITY = 120;
+const JUMP = 64; // ~17 units of hop: clears the low furniture, tuned against GRAVITY
+const JUMP_CUT = 2; // extra gravity once jump is released on the way up — tap for a hop, hold for the full arc
+const CUT_AFTER = 0.12; // ...but never sooner than this, so a quick tap (or the phone's jump button) still jumps properly
+const FALL_G = 1.3; // heavier coming down than going up, which reads as snappy instead of floaty
+// The stick has to stay small: the world bounces at 0.5 restitution, so anything we lean on the floor
+// with comes back at us as a per-step rebound — i.e. as visible shake. A few units is plenty of signal.
+const STICK = 6; // constant downward pull while grounded: pins you to the floor and powers the ground probe
+const GROUND_LIFT = 3; // the solver must hold us up by this much against that pull before we count as standing
+const BONK = 30; // ...and kill this much of a climb before we count it as a head bang
+const BONK_AFTER = 0.08; // ...but not until the body's reported velocity has caught up with the jump we just gave it
+const PROBE_LAG = 0.08; // how far back the ground probe looks: the body reports its velocity this late, roughly
+const MAX_FALL = 320; // terminal velocity, so a long drop can't tunnel through the floor
+const COYOTE = 0.12; // you can still jump this long after walking off an edge
+const JUMP_BUFFER = 0.15; // a press this soon before landing fires the moment you touch down
+const JUMP_LOCK = 0.2; // no second jump for this long after one (nothing mid-air can be mistaken for ground)
 const CROUCH_DROP = 11; // how far the eye drops when crouching
 const LOOK = 0.0022;
 const TOUCH_LOOK = 0.005;
@@ -338,6 +355,7 @@ const Player = ({ setLoading }: Props) => {
     position: SPAWN,
     fixedRotation: true,
     linearDamping: 0,
+    material: GROUND_MAT,
     collisionFilterGroup: GROUP_PLAYER,
     collisionFilterMask: GROUP_WORLD,
   }));
@@ -352,6 +370,13 @@ const Player = ({ setLoading }: Props) => {
   const bob = useRef(0);
   const throwAnim = useRef(0);
   const crouchAmt = useRef(0);
+  // vertical state: the y axis is integrated here rather than read back off the body (see the frame loop)
+  const vyCmd = useRef(0); // the y velocity handed to the body last frame
+  const airT = useRef(0); // seconds since we last stood on something
+  const sinceJump = useRef(99); // seconds since the last jump left the ground
+  const jumpBuf = useRef(99); // seconds since jump was pressed; a press keeps for JUMP_BUFFER
+  const camY = useRef(SPAWN[1] - PLAYER_R + EYE); // smoothed eye height (see the camera block in the frame loop)
+  const probe = useRef(0); // trailing average of the commanded y velocity, PROBE_LAG behind (see the frame loop)
   const viewBlend = useRef(0);
   const hand = useRef<Object3D>(null);
   const leftHand = useRef<Object3D>(null);
@@ -445,6 +470,7 @@ const Player = ({ setLoading }: Props) => {
       input.right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
       input.sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
       input.crouch = keys.has("KeyC");
+      input.jumpHeld = keys.has("Space");
     };
     const GAME_KEYS = new Set([
       "KeyW",
@@ -621,23 +647,58 @@ const Player = ({ setLoading }: Props) => {
     // crouch: ease the eye (and the avatar) down
     crouchAmt.current += ((input.crouch ? 1 : 0) - crouchAmt.current) * Math.min(1, dt * 10);
     const drop = crouchAmt.current * CROUCH_DROP;
-    let vy = vel.current.y;
-    if (input.jump) {
-      if (Math.abs(vy) < 0.5 && !player.deskMode) {
-        vy = JUMP;
-        bump("jumps");
-      }
+    // ---------- vertical ----------
+    // The y axis is ours, not the physics world's. Reading the body's own velocity back and writing it
+    // out again made the arc depend on the frame rate (the worker reports a frame late, so gravity got
+    // dropped at random) and let the world's 0.5 restitution bounce us down the landing. So: integrate y
+    // here, and use the *reported* velocity purely as a contact probe. We always ask to move down a
+    // little, so if the solver is holding us up instead, we are stood on something — floor or furniture.
+    const reportedVy = vel.current.y;
+    sinceJump.current += dt;
+    const airBefore = airT.current;
+    // What came back is a few frames old, and how many varies with the frame rate, so it gets measured
+    // against what we were asking for PROBE_LAG ago rather than this frame — a trailing value, never a
+    // gentler one than the current command. Otherwise a fast fall, where each command is well below the
+    // last, reads as the floor lifting us: a landing in mid-air, and a free second jump off it.
+    probe.current += (vyCmd.current - probe.current) * Math.min(1, dt / PROBE_LAG);
+    const probeBase = Math.max(probe.current, vyCmd.current);
+    const grounded = vyCmd.current <= 0 && sinceJump.current > JUMP_LOCK && reportedVy > probeBase + GROUND_LIFT;
+    airT.current = grounded ? 0 : airT.current + dt;
+    if (grounded) {
+      if (airBefore > 0.15) playFootstep(false); // touchdown
+      vyCmd.current = -STICK;
+    } else {
+      const rising = vyCmd.current > 0;
+      const g = GRAVITY * (rising ? (input.jumpHeld || sinceJump.current < CUT_AFTER ? 1 : JUMP_CUT) : FALL_G);
+      vyCmd.current = Math.max(-MAX_FALL, vyCmd.current - g * dt);
+      // something overhead stopped the climb: give up the rest of the jump instead of grinding into it
+      if (rising && sinceJump.current > BONK_AFTER && reportedVy < vyCmd.current - BONK) vyCmd.current = 0;
+      // just stepped off an edge: fall at least STICK so the probe still has something to push against
+      if (vyCmd.current <= 0 && airT.current < 0.2) vyCmd.current = Math.min(vyCmd.current, -STICK);
+    }
+
+    // Jump, buffered and with coyote time: a press just before landing still fires, walking off an edge
+    // doesn't eat the jump you were mid-press on, and holding the key hops again each time you land.
+    if (input.jump || input.jumpHeld) {
+      jumpBuf.current = 0;
       input.jump = false;
+    } else jumpBuf.current += dt;
+    if (!frozen && jumpBuf.current < JUMP_BUFFER && airT.current < COYOTE && sinceJump.current > JUMP_LOCK) {
+      vyCmd.current = JUMP;
+      sinceJump.current = 0;
+      airT.current = 1; // the coyote window is spent
+      jumpBuf.current = 99;
+      bump("jumps");
     }
     body.wakeUp();
-    body.velocity.set(vx, vy, vz);
+    body.velocity.set(vx, vyCmd.current, vz);
 
     // animation
     const moving = f !== 0 || r !== 0;
     swing.current += (moving ? (input.sprint ? 13 : 9) : 0) * dt;
     // footsteps, in sync with the legs (skip while airborne)
     const stride = Math.floor(swing.current / Math.PI);
-    if (moving && stride !== lastStride && Math.abs(vel.current.y) < 1.5) playFootstep(input.sprint);
+    if (moving && stride !== lastStride && grounded) playFootstep(input.sprint);
     lastStride = stride;
     if (!moving) swing.current *= 0.9;
     bob.current += (moving ? 9 : 0) * dt;
@@ -656,7 +717,14 @@ const Player = ({ setLoading }: Props) => {
       }
       sendState(p, yaw.current, flagsFor(moving, input.crouch, held.current, input.sprint));
     }
-    cam.position.set(p.x, p.y - PLAYER_R + EYE - drop + (moving ? Math.sin(bob.current * 2) * 0.6 : 0), p.z);
+    // Eye height is filtered while we're stood on something: the contact solver nudges the body a fraction
+    // of a unit every step, which is nothing on the body but reads as a pixel of shimmer through a
+    // first-person camera. Airborne — or on any jump-sized move — it tracks the body exactly, so the arc
+    // stays crisp and only the standing noise gets ironed out.
+    const eyeY = p.y - PLAYER_R + EYE - drop + (moving ? Math.sin(bob.current * 2) * 0.6 : 0);
+    const settle = Math.abs(eyeY - camY.current) < (grounded ? 4 : 0.4);
+    camY.current = settle ? camY.current + (eyeY - camY.current) * Math.min(1, dt * 20) : eyeY;
+    cam.position.set(p.x, camY.current, p.z);
     cam.rotation.set(pitch.current, yaw.current, 0, "YXZ");
     if (viewTarget) {
       // glide toward the screen and look at it
