@@ -55,6 +55,11 @@ export interface PeerInfo {
 export const CHAT_MAX = 80;
 /** How long a bubble floats above its speaker before fading. Expired client-side — the room has no timers. */
 export const CHAT_MS = 8000;
+/** How long a line survives in the corner chat log. Nothing is stored anywhere, so this is the
+ *  entire history anyone ever has of the room's conversation. */
+export const CHAT_LOG_MS = 5 * 60_000;
+/** Most lines the log shows at once; older ones fall off the top before they expire. */
+export const CHAT_LOG_MAX = 10;
 // Chat spam control: a token bucket, sized so a real back-and-forth never notices it and a script
 // can't spend the room's daily budget. Enforced on the server; the client self-limits to the same
 // numbers so an honest visitor never trips it.

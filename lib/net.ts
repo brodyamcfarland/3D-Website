@@ -5,6 +5,9 @@ import { getProfile } from "./profile";
 import type { AvatarSkin } from "./profileShared";
 import {
   CHAT_BURST,
+  CHAT_LOG_MAX,
+  CHAT_LOG_MS,
+  CHAT_MAX_PER_MIN,
   CHAT_MS,
   CHAT_REFILL_MS,
   cleanChat,
@@ -113,6 +116,8 @@ export interface Peer {
   placed: boolean;
   /** current chat bubble; `until` is a performance.now() deadline, expired by the renderer */
   chat?: { text: string; until: number; at: number };
+  /** inbound spam guard: this peer's token bucket and last line, mirrored from the server's */
+  said: { tokens: number; t: number; last: string };
 }
 
 /** Render peers this far in the past so there is always a packet on both sides to lerp between.
@@ -191,8 +196,76 @@ export const sendBall = (p: Vector3, v: Vector3, held: boolean) => {
  *  shows up in the closet mirrors — which render from their own camera. Set even when alone. */
 export const myChat = { text: "", until: 0, at: 0 };
 
-/** Mirrors the server's token bucket so an honest client never has a line silently swallowed. */
-const bucket = { tokens: CHAT_BURST, t: 0 };
+// ---------- chat log ----------
+/**
+ * The corner chat log: the last few lines said in the room, newest last. Purely client-side and
+ * purely in memory — the room relays messages and stores nothing, so reloading the page is the same
+ * as never having heard them. Lines age out after CHAT_LOG_MS.
+ */
+export interface ChatLine {
+  /** stable render key; the log is a queue, so array indices shift */
+  key: number;
+  name: string;
+  text: string;
+  /** wall clock, because the log renders an age ("2m") rather than a countdown */
+  at: number;
+  /** your own line, which the relay never echoes back — pushed locally when it is sent */
+  self: boolean;
+}
+
+const chatLog: ChatLine[] = [];
+let chatKey = 0;
+const chatListeners = new Set<() => void>();
+let chatSnapshot: ChatLine[] = [];
+const EMPTY_LOG: ChatLine[] = [];
+
+const emitChat = () => {
+  chatSnapshot = [...chatLog];
+  chatListeners.forEach((l) => l());
+};
+
+const pushChatLine = (name: string, text: string, self: boolean) => {
+  chatLog.push({ key: ++chatKey, name, text, at: Date.now(), self });
+  // the box only has room for so many; the oldest go early rather than growing a scrollback
+  if (chatLog.length > CHAT_LOG_MAX) chatLog.splice(0, chatLog.length - CHAT_LOG_MAX);
+  emitChat();
+};
+
+/** Drop everything past CHAT_LOG_MS. Driven by the log's own ticker — the store has no timer of its
+ *  own, so a room nobody is chatting in costs nothing. Returns true if anything was dropped. */
+export const pruneChatLog = () => {
+  const cut = Date.now() - CHAT_LOG_MS;
+  let gone = 0;
+  // lines are appended in order, so everything expired is a prefix
+  while (gone < chatLog.length && chatLog[gone].at <= cut) gone++;
+  if (!gone) return false;
+  chatLog.splice(0, gone);
+  emitChat();
+  return true;
+};
+
+const subscribeChat = (l: () => void) => {
+  chatListeners.add(l);
+  return () => {
+    chatListeners.delete(l);
+  };
+};
+const getChatSnapshot = () => chatSnapshot;
+/** Live chat log, oldest first. */
+export const useChatLog = () => useSyncExternalStore(subscribeChat, getChatSnapshot, () => EMPTY_LOG);
+
+/** Mirrors the server's token bucket so an honest client never has a line silently swallowed.
+ *  `last` and the rolling minute mirror the server's other two rules (see chatAllowed in
+ *  realtime/src/room.ts): a repeat of your own last line is dropped, and the per-minute ceiling is
+ *  refused here rather than being allowed to reach the server, which answers it by kicking you. */
+const bucket = { tokens: CHAT_BURST, t: 0, last: "", min: 0, minAt: 0 };
+
+/** A line said while the socket was down. The client hangs up after IDLE_MS of no input and on a
+ *  hidden tab, so "stand still, read, then type" is an ordinary way to arrive here — the line is
+ *  held and sent once the room answers, rather than silently vanishing. */
+let pending: { text: string; at: number } | null = null;
+/** Past this a held line has fallen out of the conversation it belonged to, so it is dropped. */
+const PENDING_MS = 20_000;
 
 /** How long until another message may be sent, in ms (0 = right now). Drives the composer's UI. */
 export const chatCooldown = () => {
@@ -202,10 +275,10 @@ export const chatCooldown = () => {
 };
 
 /**
- * Say something. Returns false if it was rejected locally (empty, or still on cooldown).
+ * Say something. Returns the line as it was said, or null if it was rejected locally (empty, still
+ * on cooldown, a repeat of your own last line, or the socket was down and had to be redialled).
  *
- * Deliberately not throttled through `throttle()` — that clock is for the movement stream. It does
- * reconnect first, because a visitor who has been reading for IDLE_MS has already been hung up on.
+ * Deliberately not throttled through `throttle()` — that clock is for the movement stream.
  */
 export const sendChat = (raw: string): string | null => {
   if (!netEnabled()) return null;
@@ -213,29 +286,45 @@ export const sendChat = (raw: string): string | null => {
   if (!text) return null;
 
   const now = performance.now();
+  lastActivity = now; // typing is activity: don't let the idle timer hang up mid-conversation
+
   const gained = Math.floor((now - bucket.t) / CHAT_REFILL_MS);
   if (gained > 0) {
     bucket.tokens = Math.min(CHAT_BURST, bucket.tokens + gained);
     bucket.t = now;
   }
   if (bucket.tokens < 1) return null;
+  if (text === bucket.last) return null; // saying the same thing twice in a row is spam, not conversation
+  if (now - bucket.minAt >= 60_000) {
+    bucket.min = 0;
+    bucket.minAt = now;
+  }
+  // stop one short of the server's ceiling: reaching it there costs the socket, not just the line
+  if (bucket.min >= CHAT_MAX_PER_MIN) return null;
+
+  bucket.tokens--;
+  bucket.min++;
+  bucket.last = text;
 
   // your own bubble goes up regardless of whether anyone is listening
   myChat.text = text;
   myChat.at = now;
   myChat.until = now + CHAT_MS;
+  // …and so does your own log line, whether or not anyone is on the other end. You said it, so it
+  // belongs in your log — a line that vanishes as you press Enter reads as the chat being broken.
+  pushChatLine(getProfile()?.name || "you", text, true);
+  bump("chats");
 
-  lastActivity = now; // typing is activity: don't let the idle timer hang up mid-conversation
+  // Hung up on for idling: redial and hold the line for the welcome packet to flush.
   if (!transport) {
+    pending = { text, at: now };
     retryAt = 0;
     connect();
-    return null; // the socket won't be open yet; the line is dropped rather than queued
+    return text;
   }
-  bump("chats"); // counted once the line is really said — the dropped-while-connecting case above isn't
   // Alone in the room there is nobody to hear it, and a packet nobody receives is pure cost.
   if (!joined || peers.size === 0) return text;
 
-  bucket.tokens--;
   send({ t: "m", m: text });
   return text;
 };
@@ -285,6 +374,12 @@ const onMessage = (m: ServerMsg) => {
       for (const p of m.peers) addPeer(p);
       last.flags = -1;
       joined = true;
+      // a line typed while the socket was down, now that there is finally someone to hear it
+      if (pending) {
+        const held = pending;
+        pending = null;
+        if (peers.size > 0 && performance.now() - held.at < PENDING_MS) send({ t: "m", m: held.text });
+      }
       emit();
       return;
     }
@@ -330,6 +425,19 @@ const onMessage = (m: ServerMsg) => {
       const peer = peers.get(m.i);
       if (!peer) return;
       const now = performance.now();
+      // The room enforces this too, but it is the only thing standing between a hand-rolled client
+      // and a wall of text over the screen — so the same bucket runs here, where the damage would be.
+      const said = peer.said;
+      const back = Math.floor((now - said.t) / CHAT_REFILL_MS);
+      if (back > 0) {
+        said.tokens = Math.min(CHAT_BURST, said.tokens + back);
+        said.t = now;
+      }
+      if (said.tokens < 1 || m.m === said.last) return;
+      said.tokens--;
+      said.last = m.m;
+
+      pushChatLine(peer.name, m.m, false);
       peer.chat = { text: m.m, until: now + CHAT_MS, at: now };
       emit(); // movement deliberately doesn't emit, so a bubble would never render without this
       return;
@@ -366,6 +474,7 @@ const addPeer = (info: PeerInfo) => {
     to: { p: p.clone(), y: 0, t: now },
     flags: 0,
     placed: false, // the origin above is a placeholder; nothing renders until a real packet lands
+    said: { tokens: CHAT_BURST, t: now, last: "" },
   });
 };
 

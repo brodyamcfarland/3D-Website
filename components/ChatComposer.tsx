@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TbMessage, TbSend, TbX } from "react-icons/tb";
 import { input } from "../lib/input";
 import { netEnabled, sendChat, usePeers } from "../lib/net";
@@ -10,6 +10,28 @@ import { playChatter } from "../lib/sfx";
 /** Lets the HUD's chat button open the composer without lifting its state up into Hud. */
 const openers = new Set<() => void>();
 export const requestChat = () => openers.forEach((o) => o());
+
+// Whether the composer is up, published for the chat log — which brightens while you are typing and
+// dims back down the rest of the time. A store rather than lifted state so Hud stays uninvolved.
+let chatOpen = false;
+const openListeners = new Set<() => void>();
+const setChatOpen = (v: boolean) => {
+  if (chatOpen === v) return;
+  chatOpen = v;
+  openListeners.forEach((l) => l());
+};
+const subscribeOpen = (l: () => void) => {
+  openListeners.add(l);
+  return () => {
+    openListeners.delete(l);
+  };
+};
+export const useChatOpen = () =>
+  useSyncExternalStore(
+    subscribeOpen,
+    () => chatOpen,
+    () => false,
+  );
 
 /**
  * Room chat. Enter opens it, Enter sends, Escape cancels — the message appears as a bubble over your
@@ -24,7 +46,6 @@ const ChatComposer = () => {
   const peers = usePeers();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [echo, setEcho] = useState<string | null>(null);
   const [keyboard, setKeyboard] = useState(0); // px of viewport hidden by the on-screen keyboard
   const fieldRef = useRef<HTMLInputElement>(null);
 
@@ -62,6 +83,7 @@ const ChatComposer = () => {
 
   useEffect(() => {
     if (open) fieldRef.current?.focus();
+    setChatOpen(open);
   }, [open]);
 
   // How much of the viewport the on-screen keyboard is covering. Only measured while the composer
@@ -87,23 +109,20 @@ const ChatComposer = () => {
     };
   }, [start]);
 
-  // never leave movement disabled if this unmounts while focused
+  // never leave movement disabled (or the log stuck bright) if this unmounts while focused
   useEffect(
     () => () => {
       player.typing = false;
+      setChatOpen(false);
     },
     [],
   );
 
   const submit = () => {
+    // your own message doesn't come back from the room (the relay skips the sender) and you're in
+    // first person anyway — sendChat puts it straight into the corner log so you can see it landed
     const sent = sendChat(text);
-    if (sent) {
-      // your own message doesn't come back from the room (the relay skips the sender) and you're in
-      // first person anyway, so echo it here instead of floating a bubble you'd never see
-      setEcho(sent);
-      playChatter(sent, 0);
-      setTimeout(() => setEcho(null), 2200);
-    }
+    if (sent) playChatter(sent, 0);
     close();
   };
 
@@ -113,7 +132,7 @@ const ChatComposer = () => {
 
   return (
     <>
-      {(open || echo) && (
+      {open && (
         <div
           className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4"
           // Ride above the on-screen keyboard. Mobile keyboards overlay the page rather than
@@ -121,58 +140,54 @@ const ChatComposer = () => {
           // and you type blind. visualViewport is the only thing that reports the covered height.
           style={{ bottom: keyboard + (isTouch ? 16 : 112) }}
         >
-          {open ? (
-            <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-white/10 bg-black/70 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md">
-              <TbMessage size={16} className="shrink-0 text-[#4ec2e2]" />
-              <input
-                ref={fieldRef}
-                value={text}
-                maxLength={CHAT_MAX}
-                placeholder={alone ? "nobody else is here yet…" : "say something…"}
-                // stop these reaching the window listeners as well as the player.typing flag
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === "Enter") submit();
-                  else if (e.key === "Escape") close();
-                }}
-                onKeyUp={(e) => e.stopPropagation()}
-                onChange={(e) => setText(e.target.value)}
-                // On a phone, dismissing the keyboard blurs the field — closing there would bin the
-                // draft, so touch keeps it open and closes through the explicit buttons instead.
-                onBlur={isTouch ? undefined : close}
-                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
-              />
-              <span className="shrink-0 text-[10px] tabular-nums text-gray-500">{CHAT_MAX - text.length}</span>
-              {isTouch && (
-                <>
-                  {/* preventDefault keeps focus in the field, so the tap can't blur-and-close first */}
-                  <button
-                    aria-label="Send"
-                    disabled={!text.trim()}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      submit();
-                    }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4ec2e2]/25 text-[#4ec2e2] transition active:bg-[#4ec2e2]/50 disabled:opacity-30"
-                  >
-                    <TbSend size={16} />
-                  </button>
-                  <button
-                    aria-label="Close chat"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      close();
-                    }}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-white/10"
-                  >
-                    <TbX size={16} />
-                  </button>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-gray-300 backdrop-blur-md">{echo}</div>
-          )}
+          <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-2xl border border-white/10 bg-black/70 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md">
+            <TbMessage size={16} className="shrink-0 text-[#4ec2e2]" />
+            <input
+              ref={fieldRef}
+              value={text}
+              maxLength={CHAT_MAX}
+              placeholder={alone ? "nobody else is here yet…" : "say something…"}
+              // stop these reaching the window listeners as well as the player.typing flag
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") submit();
+                else if (e.key === "Escape") close();
+              }}
+              onKeyUp={(e) => e.stopPropagation()}
+              onChange={(e) => setText(e.target.value)}
+              // On a phone, dismissing the keyboard blurs the field — closing there would bin the
+              // draft, so touch keeps it open and closes through the explicit buttons instead.
+              onBlur={isTouch ? undefined : close}
+              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-gray-500"
+            />
+            <span className="shrink-0 text-[10px] tabular-nums text-gray-500">{CHAT_MAX - text.length}</span>
+            {isTouch && (
+              <>
+                {/* preventDefault keeps focus in the field, so the tap can't blur-and-close first */}
+                <button
+                  aria-label="Send"
+                  disabled={!text.trim()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    submit();
+                  }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4ec2e2]/25 text-[#4ec2e2] transition active:bg-[#4ec2e2]/50 disabled:opacity-30"
+                >
+                  <TbSend size={16} />
+                </button>
+                <button
+                  aria-label="Close chat"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    close();
+                  }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 active:bg-white/10"
+                >
+                  <TbX size={16} />
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </>

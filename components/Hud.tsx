@@ -59,6 +59,7 @@ import { availableIn, type QuestId, resetQuests, useQuests } from "../lib/quests
 import AvatarFace from "./AvatarFace";
 import CharacterGate from "./CharacterGate";
 import ChatComposer, { requestChat } from "./ChatComposer";
+import ChatLog from "./ChatLog";
 import PhonePanel from "./PhonePanel";
 import SettingsPanel from "./SettingsPanel";
 import TouchControls from "./TouchControls";
@@ -150,9 +151,13 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
   // The CURRENT quest (first undone one that's actually doable) gets the big card with its
   // description; everything else stays a slim one-liner so the log doesn't swallow the screen.
   const current = todo.find((q) => availableIn(quests, q.id));
-  // Expanded by default; the header collapses it. On phones the collapse is session-only (never persisted) so
-  // every visit starts with the full list on screen — no digging through the UI to find it.
-  const [open, toggle] = useToggle("quests", true, !compact);
+  // Expanded by default on desktop, collapsed on phones — the list covers most of a small screen, so it
+  // starts as just its header and opens on a tap. The phone state is session-only (never persisted), so
+  // every visit starts the same way instead of remembering a collapse from weeks ago.
+  // Separate keys per layout: quality detection reports touch on the very first (hydration) render before
+  // it settles, and readToggle caches the first value it sees for a key — one shared key would let that
+  // throwaway pass decide the desktop default.
+  const [open, toggle] = useToggle(compact ? "quests-touch" : "quests", !compact, !compact);
   // ping whenever the done count goes up (skipping the count restored from localStorage on load)
   const [ping, setPing] = useState(false);
   const prevDone = useRef<number | null>(null);
@@ -177,7 +182,9 @@ const QuestLog = ({ compact = false }: { compact?: boolean }) => {
           <TbTarget size={15} className={ping ? "animate-spin" : ""} /> Quests
         </span>
         <span className="flex items-center gap-2">
-          <span className={`rounded-full px-2 py-0.5 text-[11px] transition-colors ${ping ? "bg-[#4ec2e2] font-bold text-black" : "bg-white/10 text-gray-300"}`}>
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] transition-colors ${ping ? "bg-[#4ec2e2] font-bold text-black" : "bg-white/10 text-gray-300"}`}
+          >
             {done}/{quests.length}
           </span>
           {open ? <TbChevronUp size={15} /> : <TbChevronDown size={15} />}
@@ -462,7 +469,8 @@ const CONTACT_ICONS: Record<string, IconType> = {
   x: TbBrandX,
 };
 
-const linkRow = "flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-100 transition hover:border-[#4ec2e2]/50 hover:bg-white/10";
+const linkRow =
+  "flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-gray-100 transition hover:border-[#4ec2e2]/50 hover:bg-white/10";
 
 /** "About" popup behind the nav's info button: who built the room, and where to find him.
  *  This is where the old always-on name card in the corner went — the HUD corner now belongs
@@ -703,7 +711,8 @@ const Hud = ({ loading }: Props) => {
             {earned === "weenie" ? "Weeny Jump Top 3 !" : earned === "jersey" ? "Shooters Top 3 !" : earned === "shades" ? "Hall of Fame !" : "Dave Yo !"}
           </p>
           <p className="text-xs text-gray-300">
-            {earned === "weenie" ? "The weenie hat" : earned === "jersey" ? "The WEENIE 69 jersey" : earned === "shades" ? "The shades" : "The cigarette"} is in your wardrobe — tap to put it on
+            {earned === "weenie" ? "The weenie hat" : earned === "jersey" ? "The WEENIE 69 jersey" : earned === "shades" ? "The shades" : "The cigarette"} is in
+            your wardrobe — tap to put it on
           </p>
         </button>
       )}
@@ -728,6 +737,8 @@ const Hud = ({ loading }: Props) => {
       <PowerBar />
 
       {!gateOpen && <ChatComposer />}
+
+      {uiOn && !gateOpen && !viewing && <ChatLog />}
 
       <NetBadge />
 
