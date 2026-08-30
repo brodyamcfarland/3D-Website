@@ -36,6 +36,12 @@ const PROMPT_RANGE = 30;
 /** Walk this close to a door into another room and its chunk starts downloading, so the swap has
  *  nothing to wait for. Same idea as Fan.tsx only preloading its music once the quest is reachable. */
 const PREFETCH_RANGE = 55;
+/** How far above the handle the prompt floats — clear of the lever without drifting off it. */
+const PROMPT_LIFT = 6;
+/** One press: the lever swings down and springs back over this long. */
+const PRESS_MS = 420;
+/** How far it swings, radians. A real lever travels about 30 degrees before the latch gives. */
+const PRESS_TURN = 0.55;
 
 const W = DOOR_W;
 const H = 47;
@@ -83,8 +89,14 @@ const Door = ({
     shapes: [{ type: "Box", args: [W, H, T], position: [0, H / 2 + 0.5, 0] }],
   }));
   const handle = useRef<Group>(null);
+  const lever = useRef<Group>(null);
   const looking = useRef(false);
   const warmed = useRef(false);
+  /** performance.now() of the last press; 0 = never. Drives the lever dipping and springing back. */
+  const pressedAt = useRef(0);
+  // Reused: anchor() is called every frame while you stand near the door, and interact.ts clones
+  // whatever it is handed, so returning one scratch vector allocates nothing.
+  const anchorAt = useRef(new Vector3(position[0], H / 2, position[2]));
   const router = useRouter();
   const get = useThree((s) => s.get);
   useFrame(() => {
@@ -106,6 +118,21 @@ const Door = ({
     const { raycaster, camera } = get();
     raycaster.setFromCamera(rayCentre, camera);
     looking.current = raycaster.intersectObject(handle.current, true).length > 0;
+
+    // The prompt hangs off the handle itself rather than a computed point above the door, so it
+    // stays put whichever wall a door is on and points at the thing you actually press. Read from
+    // the live transform for the same reason — no trigonometry to get out of step with the model.
+    handle.current.getWorldPosition(anchorAt.current);
+    anchorAt.current.y += PROMPT_LIFT;
+  });
+
+  // The lever dips and springs back on a press. sin() over the window gives the whole down-and-up
+  // in one expression, and it runs to completion on its own — the room swap fades over the top of
+  // it, so you see the handle go down as the screen goes dark rather than teleporting mid-turn.
+  useFrame(() => {
+    if (!lever.current) return;
+    const t = (performance.now() - pressedAt.current) / PRESS_MS;
+    lever.current.rotation.z = pressedAt.current && t >= 0 && t <= 1 ? -Math.sin(t * Math.PI) * PRESS_TURN : 0;
   });
   useEffect(
     () =>
@@ -113,10 +140,14 @@ const Door = ({
         id,
         position: new Vector3(position[0], 0, position[2]),
         radius: 16, // right up against the door
-        anchor: () => new Vector3(position[0], H + 5, position[2] - 2.5),
+        anchor: () => anchorAt.current,
         label: () => (player.action || getViewing() || !looking.current ? null : label),
         short: () => short,
-        onUse: () => (target.kind === "url" ? go(router, target.href) : enterRoom(target.room)),
+        onUse: () => {
+          pressedAt.current = performance.now();
+          if (target.kind === "url") go(router, target.href);
+          else enterRoom(target.room);
+        },
       }),
     [router, id, label, short, target, position],
   );
@@ -167,10 +198,14 @@ const Door = ({
               <cylinderGeometry args={[0.45, 0.45, 2, 12]} />
               <meshStandardMaterial color="#c8c9cc" metalness={0.9} roughness={0.25} />
             </mesh>
-            <mesh position={[2.4, 0, -1.9]}>
-              <boxGeometry args={[5.6, 0.8, 0.8]} />
-              <meshStandardMaterial color="#c8c9cc" metalness={0.9} roughness={0.25} />
-            </mesh>
+            {/* The lever, in its own group so the rotation pivots at the spindle rather than about
+                the bar's own middle — otherwise pressing it see-saws instead of swinging down. */}
+            <group ref={lever} position={[0, 0, -1.9]}>
+              <mesh position={[2.4, 0, 0]}>
+                <boxGeometry args={[5.6, 0.8, 0.8]} />
+                <meshStandardMaterial color="#c8c9cc" metalness={0.9} roughness={0.25} />
+              </mesh>
+            </group>
           </group>
           {/* hinges on the right edge */}
           {[-18, 0, 18].map((y) => (
