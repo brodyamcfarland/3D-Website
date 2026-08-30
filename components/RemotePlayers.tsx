@@ -7,7 +7,7 @@ import { F_BALL, F_CROUCH, F_MOVING, INTERP_MS, usePeers, type Peer } from "../l
 import { useQuality } from "../lib/quality";
 import { playChatter } from "../lib/sfx";
 import { ChatBubble, NamePlate, WalkingAvatar } from "./avatarPieces";
-import { GROUP_BALL, GROUP_REMOTE, PLAYER_R } from "./Player";
+import { GROUP_BALL, GROUP_REMOTE, PLAYER_R } from "../lib/collision";
 
 /**
  * Everyone else in the room. Renders nothing at all when multiplayer is off or nobody else is

@@ -5,11 +5,10 @@ import { Gltf, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { Group, Mesh, MeshStandardMaterial, Shape, SRGBColorSpace, Vector3 } from "three";
-import { cursor, desk, DESK_TRAVEL, VDESK } from "../lib/desk";
+import { cursor, desk, DESK_H, DESK_MOUSE, DESK_TRAVEL, DESK_W, DESK_X, DESK_Z, DESK_D, LAPTOP_SPOT, MOUSE_LOCAL, PHONE_LIFT, PHONE_LOCAL_X, PHONE_SCALE, PHONE_SPOT, STAND_TILT, VDESK } from "../lib/desk";
 import { player } from "../lib/player";
 import { registerInteractable } from "../lib/interact";
 import { completeQuest } from "../lib/quests";
-import { HALF } from "../lib/bedroom";
 
 /**
  * Standing desk against the far wall (-z), on the right-hand side, clear of the window.
@@ -17,26 +16,9 @@ import { HALF } from "../lib/bedroom";
  * A switch on the front edge (press E nearby) raises / lowers the top by DESK_TRAVEL.
  * All dimensions are in room units (eye height ≈ 29 ≈ 1.6 m, so 1 unit ≈ 5.5 cm).
  */
-export const DESK_W = 78;
-const DESK_D = 28;
-/** top height when fully raised (standing); lowered = DESK_H - DESK_TRAVEL */
-export const DESK_H = 21;
 const TOP_T = 1.2;
-export const DESK_X = 60;
-export const DESK_Z = -HALF + DESK_D / 2 + 2;
-/** world position of the laptop spot on the right end of the desk (at standing height) */
-export const LAPTOP_SPOT: [number, number, number] = [DESK_X + 29, DESK_H, DESK_Z + 2];
-/** world position of the phone stand on the left end of the desk (at standing height) */
-const PHONE_LOCAL_X = -33;
-/** phone size + resting lean, shared with Phone.tsx (defined here so Phone can import from Desk without a cycle) */
-export const PHONE_SCALE = 2.4;
-export const STAND_TILT = 0.2; // radians; the magnet pad and the resting phone share this lean
 const PK = PHONE_SCALE / 14; // phone model is 22 x 46 x 3 at PK = 1
 const PHONE_W = 22 * PK;
-/** how far the phone's base floats above the desk top on the stand's arm — the pad, the arm
- *  length and the resting phone all follow this, so the stand stays one piece when it changes */
-const PHONE_LIFT = 3.2;
-export const PHONE_SPOT: [number, number, number] = [DESK_X + PHONE_LOCAL_X, DESK_H + PHONE_LIFT, DESK_Z + 4 + 0.2];
 // centre of the phone's back face while it rests on the stand (stand-local: phone body sits PHONE_LIFT up, leaning back)
 const MAG_Y = PHONE_LIFT + 19 * PK * Math.cos(STAND_TILT) - 1.5 * PK * Math.sin(STAND_TILT);
 const MAG_Z = 0.2 - 19 * PK * Math.sin(STAND_TILT) - 1.5 * PK * Math.cos(STAND_TILT);
@@ -50,9 +32,6 @@ const VERT_X = -WIDE[0] / 2 - VERT[0] / 2 + 4; // shift the pair a little left o
 const WIDE_X = VERT_X + VERT[0] / 2 + WIDE[0] / 2;
 const MON_Z = -DESK_D / 2 + 5;
 const SWITCH_X = 0; // centred on the front edge
-const MOUSE_LOCAL: [number, number, number] = [7, 0.24, 5]; // rest position on the mousepad (desk-top space)
-/** world position of the mouse at standing height (desk mode prompt anchor) */
-export const DESK_MOUSE: [number, number, number] = [DESK_X + MOUSE_LOCAL[0], DESK_H + 1, DESK_Z + MOUSE_LOCAL[2]];
 const CURSOR_SPEED = 0.045; // virtual-desktop units per mouse pixel
 const PAD_RANGE: [number, number] = [7, 3.5]; // half-size of the rectangle the mouse model slides in (well inside the 44 x 18 pad)
 const USE_DIST = 34;

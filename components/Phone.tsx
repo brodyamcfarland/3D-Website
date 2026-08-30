@@ -5,10 +5,8 @@ import { Group, Vector3 } from "three";
 import { desk, DESK_TRAVEL } from "../lib/desk";
 import { registerInteractable } from "../lib/interact";
 import { player } from "../lib/player";
-import { PHONE_SCALE, PHONE_SPOT, STAND_TILT } from "./Desk";
+import { PHONE_SCALE, PHONE_SPOT, STAND_TILT } from "../lib/desk";
 import PhoneModel from "./PhoneModel";
-
-export { PHONE_SCALE, STAND_TILT };
 
 interface Props {
   /** world position of the phone's base on the stand */

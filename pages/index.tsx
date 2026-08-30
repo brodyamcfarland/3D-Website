@@ -1,4 +1,4 @@
-import { LAPTOP_SPOT } from "../components/Desk";
+import { LAPTOP_SPOT } from "../lib/desk";
 import Door from "../components/Door";
 import Laptop from "../components/Laptop";
 import Page from "../components/Page";

@@ -23,9 +23,9 @@ import { playBounce, playFootstep, playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
 import { useQuality } from "../lib/quality";
 import { RIM_CENTER, RIM_R, RIM_Y } from "./Hoop";
-import { DESK_MOUSE } from "./Desk";
+import { GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, PLAYER_R } from "../lib/collision";
+import { DESK_MOUSE, PHONE_SCALE } from "../lib/desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
-import { PHONE_SCALE } from "./Phone";
 import PhoneModel from "./PhoneModel";
 import { DOOR_X, HALF } from "../lib/bedroom";
 import { GROUND_MAT } from "./Room";
@@ -34,15 +34,6 @@ interface Props {
   setLoading: Dispatch<SetStateAction<boolean>>;
 }
 
-// Collision groups: you and the ball never collide (you carry it), and you never collide with other
-// players either — walking through someone is deliberate, so a spawn can't wedge two bodies together.
-// Remote players exist in the physics world *only* to bounce the ball off, hence a mask of GROUP_BALL alone.
-const GROUP_WORLD = 1;
-const GROUP_PLAYER = 2;
-export const GROUP_BALL = 4;
-export const GROUP_REMOTE = 8;
-
-export const PLAYER_R = 10; // physics sphere radius
 const EYE = 29; // eye height above the floor
 const WALK = 80;
 /** World gravity magnitude, in units/s². Scene.tsx feeds it to the physics world; the jump integrates against it. */
@@ -620,6 +611,10 @@ const Player = ({ setLoading }: Props) => {
   }, [get, q.isTouch]);
 
   // ---------- per-frame: look, move, animate, carry / throw / recall the ball ----------
+  // Priority -1 runs this callback before every other useFrame in the scene, so props that read the
+  // player (the door's crosshair raycast, the cat's proximity check, and shortly the carried ball's hand
+  // socket) see this frame's pose instead of last frame's. A negative priority still leaves R3F's
+  // automatic gl.render in place — only a priority above 0 takes rendering over.
   useFrame((state, dt) => {
     const cam = state.camera;
 
@@ -982,7 +977,7 @@ const Player = ({ setLoading }: Props) => {
       const flying = recallPhase.current === "flying";
       sendBall(flying ? tmpBall : ballPos.current, flying ? ZERO : ballVel.current, held.current);
     }
-  });
+  }, -1);
 
   const ballTex = useTexture("/textures/room/basketball.jpg");
 
