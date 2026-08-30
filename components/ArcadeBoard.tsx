@@ -2,14 +2,16 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect } from "react";
 import { arcadeTexture, loadArcadeScores, repaintMarquee, tickMarquee, useArcadeBoards } from "../lib/arcadeScore";
 
-/** Face size in room units, 16:9 to match the 640x360 canvas. */
-const W = 22;
-const H = W * (360 / 640);
+/** Face size in room units, portrait to match the 480x640 canvas. Height is capped by the wall it
+ *  hangs on: the mini fridge tops out at 18 and the crown molding starts at 56.5, so a 21-unit face
+ *  centred at 34 sits clear of both. */
+const W = 15;
+const H = W * (640 / 480);
 
 /**
- * The arcade leaderboard, hung in the BEDROOM on the near (+z) wall — above the mini fridge, in the
- * gap between the whiteboard (which ends at x=32) and the door casing (which starts at x≈55). It is
- * the one clear rectangle on that wall, and it is what you are looking at as you walk to the door.
+ * The arcade leaderboard, hung in the BEDROOM on the near (+z) wall, centred over the mini fridge in
+ * the gap between the whiteboard (ends at x=33) and the door casing (starts at x≈65). It is the one
+ * clear stretch of that wall, and it is what you read on the way to the door.
  *
  * Deliberately nothing like the dresser TV: that one is a flat navy panel with two columns of Arial
  * and it is a television. This is a backlit arcade marquee — phosphor palette, monospace, scanlines,
@@ -56,10 +58,10 @@ const ArcadeBoard = ({ position }: { position: [number, number, number] }) => {
           <meshStandardMaterial color="#050208" emissive="#241a33" emissiveIntensity={0.5} roughness={0.3} />
         )}
       </mesh>
-      {/* neon tubes top and bottom, the same pair the door sign wears */}
+      {/* neon tubes down the long edges — vertical now that the face is taller than it is wide */}
       {[-1, 1].map((s) => (
-        <mesh key={s} position={[0, (s * (H + 1.4)) / 2, 0.2]}>
-          <boxGeometry args={[W + 2, 0.5, 0.5]} />
+        <mesh key={s} position={[(s * (W + 1.4)) / 2, 0, 0.2]}>
+          <boxGeometry args={[0.5, H + 2, 0.5]} />
           <meshStandardMaterial color="#48f0ff" emissive="#48f0ff" emissiveIntensity={2} toneMapped={false} />
         </mesh>
       ))}

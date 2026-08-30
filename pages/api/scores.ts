@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.method === "GET" && req.query.board === "arcade") {
       // three boards in one call. Time boards read ascending (lowest first); the range reads rev.
       const games = Object.keys(ARCADE_KEYS) as ArcadeGame[];
-      const raw = await Promise.all(games.map((g) => db.zrange<(string | number)[]>(ARCADE_KEYS[g], 0, 4, { rev: !ARCADE_LOWER[g], withScores: true })));
+      const raw = await Promise.all(games.map((g) => db.zrange<(string | number)[]>(ARCADE_KEYS[g], 0, 7, { rev: !ARCADE_LOWER[g], withScores: true })));
       const parsed = games.map((g, i) => {
         const ids: string[] = [];
         const values: number[] = [];

@@ -15,7 +15,7 @@ import { timeAgo } from "../lib/timeAgo";
 import { playerPos } from "../lib/input";
 import { AvatarFigure, NamePlate } from "./avatarPieces";
 import { BOARD_H, BOARD_W, ERASER, ERASER_SIZE, MARKER_SIZE, MARKERS, mostlyErasedIds } from "../lib/whiteboardShared";
-import { DOOR_W, DOOR_X, HALF, WALL_H } from "../lib/bedroom";
+import { DOOR_X, FRIDGE_X, HALF, WALL_H } from "../lib/bedroom";
 
 /**
  * Bedroom furniture along the near wall (+z), to the left of the entry door:
@@ -26,8 +26,6 @@ const WALL_Z = HALF; // near wall plane
 
 // ---------- mini fridge (black, hip height, door opens with E when you stand near it) ----------
 const FRIDGE: [number, number, number] = [11, 18, 11]; // w, h, d — 18 ≈ 1 m
-// centred in the gap between the whiteboard frame (ends at x = 33) and the near edge of the door slab
-const FRIDGE_X = (33 + (DOOR_X - DOOR_W / 2)) / 2;
 const FRIDGE_Z = WALL_Z - FRIDGE[2] / 2 - 1;
 const USE_DIST = 30;
 const DOOR_OPEN = -1.9; // radians, hinge on the right edge, swings toward the room

@@ -8,7 +8,7 @@ import Hoop from "../Hoop";
 import Laptop from "../Laptop";
 import Phone from "../Phone";
 import Room from "../Room";
-import { DOOR_X, HALF } from "../../lib/bedroom";
+import { DOOR_X, FRIDGE_X, HALF } from "../../lib/bedroom";
 import { LAPTOP_SPOT } from "../../lib/desk";
 import type { RoomProps } from "../../lib/rooms";
 
@@ -39,13 +39,12 @@ const BedroomRoom = (_props: RoomProps) => (
       label="head into the arcade"
       short="arcade"
     />
-    {/* lit marquee over the door, in the gap between its head casing (~50.6) and the crown molding
-        (~56.5), so the door reads as going somewhere rather than out */}
-    <ArcadeSign position={[DOOR_X, 53.4, HALF - 1.4]} />
+    {/* hung on the door slab itself, from a nail in its room-facing face (z = HALF - 2.5), high
+        enough to clear the handle — so the door reads as going somewhere rather than out */}
+    <ArcadeSign position={[DOOR_X, 40, HALF - 2.5]} />
     {/* the arcade's leaderboard, on this wall rather than in the arcade: it is what you read on the
-        way to the door. x=45 is the clear gap between the whiteboard (ends at 32) and the door
-        casing (starts near 55), sitting above the mini fridge (top at 18). */}
-    <ArcadeBoard position={[45, 33, HALF - 1.4]} />
+        way to the door. Centred on the mini fridge, in the gap between the whiteboard and the door. */}
+    <ArcadeBoard position={[FRIDGE_X, 34, HALF - 1.4]} />
   </>
 );
 

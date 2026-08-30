@@ -102,10 +102,11 @@ export const recordArcadeScore = (game: ArcadeGame, value: number) => {
 };
 
 // ---------- the marquee texture ----------
-// 640 x 360 rather than the TV's 512 x 288, so it is a different asset with different type metrics
-// and there is no chance of the two boards quietly converging on the same look.
-const CW = 640;
-const CH = 360;
+// Portrait, 480 x 640. The TV is a 16:9 landscape panel; this is a tall narrow cabinet marquee, and
+// the canvas has to change shape with the mesh or the type just stretches. The extra height buys a
+// top eight instead of a top five.
+const CW = 480;
+const CH = 640;
 const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
 if (canvas) {
   canvas.width = CW;
@@ -121,8 +122,10 @@ const MAGENTA = "#ff4fd8";
 /** Which game the board is currently showing, and when it last turned over. */
 let page = 0;
 let pageAt = 0;
-/** How long each game holds the screen. Long enough to read five rows without hurrying. */
-const PAGE_MS = 5200;
+/** How long each game holds the screen. Long enough to read eight rows without hurrying. */
+const PAGE_MS = 6000;
+/** Rows shown per game. The API returns this many. */
+export const ARCADE_TOP_N = 8;
 
 const drawBoard = () => {
   const ctx = canvas?.getContext("2d");
@@ -140,52 +143,57 @@ const drawBoard = () => {
   ctx.strokeRect(10, 10, CW - 20, CH - 20);
 
   ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "left";
+
+  // title, stacked on two lines because the face is narrow now
+  ctx.textAlign = "center";
   ctx.fillStyle = MAGENTA;
-  ctx.font = `bold 40px ${MONO}`;
-  ctx.fillText("ARCADE STATS", 34, 66);
+  ctx.font = `bold 52px ${MONO}`;
+  ctx.fillText("ARCADE", CW / 2, 78);
+  ctx.font = `bold 34px ${MONO}`;
+  ctx.fillText("STATS", CW / 2, 118);
 
   ctx.fillStyle = CYAN;
-  ctx.font = `bold 30px ${MONO}`;
-  ctx.fillText(GAME_LABEL[game], 34, 116);
-  ctx.textAlign = "right";
+  ctx.font = `bold 34px ${MONO}`;
+  ctx.fillText(GAME_LABEL[game], CW / 2, 180);
   ctx.fillStyle = "#5b6674";
-  ctx.font = `bold 18px ${MONO}`;
-  ctx.fillText(LOWER_IS_BETTER[game] ? "BEST TIME" : "BEST SCORE", CW - 34, 116);
+  ctx.font = `bold 17px ${MONO}`;
+  ctx.fillText(LOWER_IS_BETTER[game] ? "BEST TIME" : "BEST SCORE", CW / 2, 208);
 
   ctx.fillStyle = "#241a33";
-  ctx.fillRect(34, 132, CW - 68, 3);
+  ctx.fillRect(30, 226, CW - 60, 3);
 
   if (!rows.length) {
     ctx.textAlign = "center";
     ctx.fillStyle = "#5b6674";
-    ctx.font = `bold 22px ${MONO}`;
-    ctx.fillText(loaded ? "NO RUNS YET — BE FIRST" : "LOADING…", CW / 2, 224);
+    ctx.font = `bold 20px ${MONO}`;
+    ctx.fillText(loaded ? "NO RUNS YET" : "LOADING…", CW / 2, 400);
+    if (loaded) ctx.fillText("BE FIRST", CW / 2, 430);
   } else {
-    ctx.font = `bold 24px ${MONO}`;
-    rows.slice(0, 5).forEach((r, i) => {
-      const y = 178 + i * 36;
+    ctx.font = `bold 23px ${MONO}`;
+    rows.slice(0, ARCADE_TOP_N).forEach((r, i) => {
+      const y = 270 + i * 40;
       ctx.textAlign = "left";
       ctx.fillStyle = i === 0 ? "#ffd166" : "#6c7684";
-      ctx.fillText(String(i + 1), 40, y);
+      ctx.fillText(String(i + 1), 30, y);
       ctx.fillStyle = i === 0 ? "#ffffff" : "#c3cbd6";
-      ctx.fillText(r.name.slice(0, 14), 78, y);
+      // 11 characters is what fits beside a value at this width without the two colliding
+      ctx.fillText(r.name.slice(0, 11), 60, y);
       ctx.textAlign = "right";
       ctx.fillStyle = i === 0 ? "#ffd166" : "#c3cbd6";
-      ctx.fillText(fmtValue(game, r.value), CW - 40, y);
+      ctx.fillText(fmtValue(game, r.value), CW - 30, y);
     });
   }
 
-  // your own line, always, even when you are nowhere near the board
+  // your own line, always, even when you are nowhere on the board
   ctx.fillStyle = "#241a33";
-  ctx.fillRect(34, CH - 74, CW - 68, 3);
+  ctx.fillRect(30, CH - 74, CW - 60, 3);
   ctx.textAlign = "left";
   ctx.fillStyle = CYAN;
-  ctx.font = `bold 22px ${MONO}`;
-  ctx.fillText("YOU", 40, CH - 40);
+  ctx.font = `bold 24px ${MONO}`;
+  ctx.fillText("YOU", 30, CH - 34);
   ctx.textAlign = "right";
   ctx.fillStyle = best === undefined ? "#5b6674" : "#ffffff";
-  ctx.fillText(best === undefined ? "—" : fmtValue(game, best), CW - 40, CH - 40);
+  ctx.fillText(best === undefined ? "—" : fmtValue(game, best), CW - 30, CH - 34);
 
   // scanlines last, over everything, so the whole face reads as one screen
   ctx.fillStyle = "rgba(0,0,0,0.20)";
