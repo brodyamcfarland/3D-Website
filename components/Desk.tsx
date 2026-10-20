@@ -5,7 +5,25 @@ import { Gltf, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { Group, Mesh, MeshStandardMaterial, Shape, SRGBColorSpace, Vector3 } from "three";
-import { cursor, desk, DESK_H, DESK_MOUSE, DESK_TRAVEL, DESK_W, DESK_X, DESK_Z, DESK_D, LAPTOP_SPOT, MOUSE_LOCAL, PHONE_LIFT, PHONE_LOCAL_X, PHONE_SCALE, PHONE_SPOT, STAND_TILT, VDESK } from "../lib/desk";
+import {
+  cursor,
+  desk,
+  DESK_H,
+  DESK_MOUSE,
+  DESK_TRAVEL,
+  DESK_W,
+  DESK_X,
+  DESK_Z,
+  DESK_D,
+  LAPTOP_SPOT,
+  MOUSE_LOCAL,
+  PHONE_LIFT,
+  PHONE_LOCAL_X,
+  PHONE_SCALE,
+  PHONE_SPOT,
+  STAND_TILT,
+  VDESK,
+} from "../lib/desk";
 import { player } from "../lib/player";
 import { registerInteractable } from "../lib/interact";
 import { completeQuest } from "../lib/quests";
@@ -250,6 +268,7 @@ const Desk = () => {
   }));
 
   const top = useRef<Group>(null);
+  const sentLift = useRef(NaN); // the lift the colliders were last moved to (NaN: never, so the first frame places them)
   const led = useRef<Mesh>(null);
   const mouse = useRef<Group>(null);
   const shell = useRef<Mesh>(null);
@@ -337,9 +356,13 @@ const Desk = () => {
 
     const y = DESK_H - DESK_TRAVEL * (1 - desk.lift);
     if (top.current) top.current.position.y = y - DESK_H;
-    topApi.position.set(DESK_X, y - TOP_T / 2, DESK_Z);
-    vertApi.position.set(DESK_X + VERT_X, y + MON_Y, DESK_Z + MON_Z);
-    wideApi.position.set(DESK_X + WIDE_X, y + MON_Y, DESK_Z + MON_Z);
+    // every api call is a message to the physics worker: only while the desk is actually moving
+    if (desk.lift !== sentLift.current) {
+      sentLift.current = desk.lift;
+      topApi.position.set(DESK_X, y - TOP_T / 2, DESK_Z);
+      vertApi.position.set(DESK_X + VERT_X, y + MON_Y, DESK_Z + MON_Z);
+      wideApi.position.set(DESK_X + WIDE_X, y + MON_Y, DESK_Z + MON_Z);
+    }
 
     if (led.current) {
       const m = led.current.material as MeshStandardMaterial;
@@ -396,7 +419,7 @@ const Desk = () => {
               <meshStandardMaterial color="#101012" roughness={0.95} />
             </mesh>
             {/* keyboard model: ~4 x 2.8 units raw, base 0.16 above its origin; scaled to ~22 wide and sat on the mousepad */}
-            <Gltf src="/models/keyboard.gltf" position={[-11 + 0.55, 0.24 - 0.16 * 5.5, 5 - 2]} scale={5.5} />
+            <Gltf src="/models/keyboard.glb" position={[-11 + 0.55, 0.24 - 0.16 * 5.5, 5 - 2]} scale={5.5} />
             {/* magnet phone stand: rubber suction cup stuck to the desk, short arm, round magnet pad the phone snaps onto */}
             <group position={[PHONE_LOCAL_X, 0, 4]}>
               {/* suction cup base (wider lip at the desk) + release tab */}
@@ -414,10 +437,7 @@ const Desk = () => {
                 <Metal />
               </mesh>
               {/* magnet pad, leaning back at the phone's resting tilt, with a silver magnet ring */}
-              <group
-                position={[0, MAG_Y - 0.2 * Math.sin(STAND_TILT), MAG_Z - 0.2 * Math.cos(STAND_TILT)]}
-                rotation={[Math.PI / 2 - STAND_TILT, 0, 0]}
-              >
+              <group position={[0, MAG_Y - 0.2 * Math.sin(STAND_TILT), MAG_Z - 0.2 * Math.cos(STAND_TILT)]} rotation={[Math.PI / 2 - STAND_TILT, 0, 0]}>
                 <mesh>
                   <cylinderGeometry args={[PHONE_W * 0.42, PHONE_W * 0.42, 0.4, 24]} />
                   <Metal />

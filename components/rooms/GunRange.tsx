@@ -1,13 +1,14 @@
 import { useBox } from "@react-three/cannon";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
-import { DoubleSide, Group, Vector3 } from "three";
+import { DoubleSide, Group, PointLight, Vector3 } from "three";
 import { input } from "../../lib/input";
 import { registerInteractable } from "../../lib/interact";
 import { player } from "../../lib/player";
 import { getArcadeMine } from "../../lib/arcadeScore";
 import { addPoints, finishRun, getRun, resetRun, roundLeft, startRun } from "../../lib/arcadeRun";
 import { playSfx } from "../../lib/sfx";
+import { drawOnTop } from "../../lib/overlay";
 import { GRAVITY } from "../Player";
 import { GROUND_MAT } from "../../lib/collision";
 import { ARM_Z0, STEM_H, STEM_X0, STEM_X1, STEM_Z0 } from "../../lib/arcade";
@@ -284,6 +285,9 @@ const INK = "#221c28";
 /** Torso, shoulders and head, all as thin BOXES rather than planes. A plane is one-sided, so the
  *  moment a hit folds the target away from you it turns edge-on and vanishes into nothing; a card
  *  with a millimetre of thickness reads from every angle for the same handful of triangles. */
+/** Material props for print laid on a surface: pulled toward the camera in depth, not in space. */
+const DECAL = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } as const;
+
 const Card = ({ w, h, y = 0 }: { w: number; h: number; y?: number }) => (
   <mesh position={[0, y, 0]}>
     <boxGeometry args={[w, h, 0.9]} />
@@ -300,20 +304,22 @@ const PaperFace = () => (
     {/* The scoring rings, printed dead on the face's own centre, because that point is also where
         the hit test measures CENTRE_R from — a target printed somewhere other than where it scores
         is the kind of bug nobody reports, they just believe they missed. */}
+    {/* The print sits 0.05 off the card, which is nothing at 300+ units down the lane (the rings
+        flickered, worst while a target folded), so the decals also win the depth tie outright. */}
     {[11.5, 8].map((r) => (
       <mesh key={r} position={[0, 0, 0.5]}>
         <ringGeometry args={[r - 1, r, 30]} />
-        <meshStandardMaterial color={INK} roughness={0.9} side={DoubleSide} />
+        <meshStandardMaterial color={INK} roughness={0.9} side={DoubleSide} {...DECAL} />
       </mesh>
     ))}
     <mesh position={[0, 0, 0.52]}>
       <circleGeometry args={[CENTRE_R, 22]} />
-      <meshStandardMaterial color="#d1495b" emissive="#d1495b" emissiveIntensity={0.9} toneMapped={false} side={DoubleSide} />
+      <meshStandardMaterial color="#d1495b" emissive="#d1495b" emissiveIntensity={0.9} toneMapped={false} side={DoubleSide} {...DECAL} />
     </mesh>
     {/* a head ring too, so the head is not just decoration you never aim at */}
     <mesh position={[0, PAPER_H / 2 + 9, 0.5]}>
       <ringGeometry args={[2.6, 3.4, 20]} />
-      <meshStandardMaterial color={INK} roughness={0.9} side={DoubleSide} />
+      <meshStandardMaterial color={INK} roughness={0.9} side={DoubleSide} {...DECAL} />
     </mesh>
   </group>
 );
@@ -354,7 +360,10 @@ const GunRange = () => {
   const fragPool = useRef<Group>(null);
   const gun = useRef<Group>(null);
   const flash = useRef<Group>(null);
+  const flashLight = useRef<PointLight>(null);
   const get = useThree((s) => s.get);
+  // held under the eyeline, the barrel reaches ~20 units out: drawn over the world so it never sinks into the counter
+  useEffect(() => (gun.current ? drawOnTop(gun.current) : undefined), []);
   /** the gun's own recoil, decayed per frame — the visible kick, separate from the camera's */
   const kick = useRef(0);
 
@@ -519,7 +528,16 @@ const GunRange = () => {
         gun.current.rotateX(kick.current * 0.34);
       }
     }
-    if (flash.current) flash.current.visible = live && now - lastShot < 45;
+    const flashing = live && now - lastShot < 45;
+    if (flash.current) flash.current.visible = flashing;
+    // The flash's light never leaves the scene: hiding a light changes how many the renderer counts,
+    // and that recompiles every lit material in the arcade — a visible hitch on the first shot and
+    // every time the gun is picked up or put down. Off is intensity 0; on, it follows the muzzle.
+    const fl = flashLight.current;
+    if (fl) {
+      fl.intensity = flashing ? 900 : 0;
+      if (flashing && flash.current && fl.parent) fl.parent.worldToLocal(flash.current.getWorldPosition(fl.position));
+    }
 
     // The round is on a clock of its own; when it runs out the score is the score. Ending it here
     // rather than returning matters — everything below still has to run on this frame, or the lane
@@ -821,7 +839,6 @@ const GunRange = () => {
             <sphereGeometry args={[2.1, 8, 8]} />
             <meshStandardMaterial color="#ffe9a8" emissive="#ffe9a8" emissiveIntensity={4} toneMapped={false} transparent opacity={0.85} />
           </mesh>
-          <pointLight intensity={900} distance={140} decay={1} color="#ffd166" />
         </group>
       </group>
 
@@ -848,6 +865,8 @@ const GunRange = () => {
           <pointLight position={[0, STEM_H - 12, z]} intensity={1500} distance={360} decay={1} color="#cfd8ff" />
         </group>
       ))}
+      {/* the muzzle flash's light, outside the gun so hiding the gun never removes it (see useFrame) */}
+      <pointLight ref={flashLight} intensity={0} distance={140} decay={1} color="#ffd166" />
       {/* one warm fill on the firing line, so the booths are not the darkest part of a shooting range */}
       <pointLight position={[0, 60, ARM_Z0 - 30]} intensity={900} distance={300} decay={1} color="#ffd9b0" />
     </group>

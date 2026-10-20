@@ -130,9 +130,16 @@ const subscribe = (l: () => void) => {
   };
 };
 
-export const useRoom = () => useSyncExternalStore(subscribe, () => snapshot, () => SERVER);
+export const useRoom = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => snapshot,
+    () => SERVER,
+  );
 /** Per-frame reads (Player's decision tree) go through these — they never cause a render. */
 export const getRoom = () => current;
+/** True from the door's commit until the new room reports ready: its colliders may not exist yet. */
+export const isSwapping = () => swapping;
 export const roomDef = () => ROOMS[current];
 export const featureOn = (f: keyof RoomFeatures) => ROOMS[current].features[f];
 export const useRoomFeatures = () => ROOMS[useRoom().room].features;

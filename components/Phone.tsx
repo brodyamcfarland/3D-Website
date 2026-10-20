@@ -34,6 +34,7 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
   const wasLoose = useRef(true); // true so the first frame switches the resting phone to mass 0
   const pos = useRef(new Vector3(x, y, z));
   const thrownAt = useRef(-Infinity);
+  const sentPin = useRef<string | null>(null); // what the body was last pinned to (see useFrame)
   useEffect(() => api.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [api]);
 
   useEffect(() => {
@@ -97,18 +98,24 @@ const Phone = ({ position = PHONE_SPOT, scale = PHONE_SCALE }: Props) => {
       wasLoose.current = loose;
       api.mass.set(loose ? 2 : 0);
     }
-    if (state === "stand") {
-      // pinned to the stand, riding the standing-desk lift
-      const dy = -DESK_TRAVEL * (1 - desk.lift);
-      api.wakeUp();
-      api.position.set(x - 2 * k, y + dy, z); // model is offset +2k in x; centre it on the stand
-      api.rotation.set(-STAND_TILT, 0, 0);
-      api.velocity.set(0, 0, 0);
-      api.angularVelocity.set(0, 0, 0);
-    } else if (state === "held") {
-      // parked out of the way while the view-model phone is shown in the hand
-      api.position.set(0, -50, 0);
-      api.velocity.set(0, 0, 0);
+    // A pinned phone is static, so it only needs placing when it is first pinned or the desk under it
+    // moves — not every frame (six worker messages a frame, and a wakeUp that kept the world awake).
+    const pinned = state === "stand" ? `stand:${desk.lift}` : state === "held" ? "held" : null;
+    if (pinned !== sentPin.current) {
+      sentPin.current = pinned;
+      if (state === "stand") {
+        // pinned to the stand, riding the standing-desk lift
+        const dy = -DESK_TRAVEL * (1 - desk.lift);
+        api.wakeUp();
+        api.position.set(x - 2 * k, y + dy, z); // model is offset +2k in x; centre it on the stand
+        api.rotation.set(-STAND_TILT, 0, 0);
+        api.velocity.set(0, 0, 0);
+        api.angularVelocity.set(0, 0, 0);
+      } else if (state === "held") {
+        // parked out of the way while the view-model phone is shown in the hand
+        api.position.set(0, -50, 0);
+        api.velocity.set(0, 0, 0);
+      }
     }
     if (body.current) body.current.visible = state !== "held";
     // fell out of the room → back on the stand (ignored briefly after a throw, so a late

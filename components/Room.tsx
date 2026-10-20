@@ -1,5 +1,5 @@
 import { useBox, usePlane } from "@react-three/cannon";
-import { MeshReflectorMaterial, RoundedBox, useGLTF, useTexture } from "@react-three/drei";
+import { RoundedBox, useGLTF, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CanvasTexture, Group, Mesh, MeshStandardMaterial, Object3D, RepeatWrapping, SRGBColorSpace, Vector2, Vector3 } from "three";
@@ -12,6 +12,7 @@ import { getEditing, openCharacterEditor } from "../lib/profile";
 import { completeQuest, questAvailable } from "../lib/quests";
 import { loadLeaderboard, scoreTexture } from "../lib/score";
 import { useDisco } from "../lib/disco";
+import { Mirror, MirrorFace, SharedMirror } from "./Mirror";
 import { loadHof, useHof } from "../lib/hof";
 import { playSfx } from "../lib/sfx";
 import { bump } from "../lib/stats";
@@ -388,20 +389,9 @@ const WallMirror = ({ x }: { x: number }) => {
         <boxGeometry args={[MIRROR_W + MIRROR_BORDER * 2, MIRROR_H + MIRROR_BORDER * 2, 1.2]} />
         <meshStandardMaterial color="#0f0f11" roughness={0.5} />
       </mesh>
-      <mesh position={[0, 0, 0.65]}>
-        <planeGeometry args={[MIRROR_W, MIRROR_H]} />
-        <MeshReflectorMaterial
-          mirror={1}
-          resolution={q.mirrorRes}
-          blur={[0, 0]}
-          mixBlur={0}
-          mixStrength={1}
-          depthScale={0}
-          color="#ffffff"
-          metalness={0.2}
-          roughness={0.05}
-        />
-      </mesh>
+      <group position={[0, 0, 0.65]}>
+        <Mirror width={MIRROR_W} height={MIRROR_H} res={q.mirrorRes} />
+      </group>
     </group>
   );
 };
@@ -424,71 +414,71 @@ const DresserAndTv = () => {
     void loadLeaderboard();
   }, []);
   return (
-  <group>
-    {/* dresser body */}
-    <group position={[DRESSER_X, -WALL_H / 2 + DRESSER_H / 2, DRESSER_D / 2 + 0.5]}>
-      <mesh castShadow>
-        <boxGeometry args={[DRESSER_W, DRESSER_H, DRESSER_D]} />
-        <meshStandardMaterial color="#121214" roughness={0.55} metalness={0.1} />
-      </mesh>
-      {/* 2 rows × 3 drawers with slim metal pulls on the front (+z into the room) */}
-      {[0, 1].map((row) =>
-        [0, 1, 2].map((col) => {
-          const dw = DRESSER_W / 3 - 2;
-          const dh = DRESSER_H / 2 - 2;
-          const x = -DRESSER_W / 2 + DRESSER_W / 6 + col * (DRESSER_W / 3);
-          const y = DRESSER_H / 4 - row * (DRESSER_H / 2);
-          return (
-            <group key={`${row}-${col}`} position={[x, y, DRESSER_D / 2 + 0.05]}>
-              <mesh>
-                <boxGeometry args={[dw, dh, 0.3]} />
-                <meshStandardMaterial color="#1a1a1d" roughness={0.5} />
-              </mesh>
-              <mesh position={[0, 0, 0.5]}>
-                <boxGeometry args={[dw * 0.4, 0.5, 0.6]} />
-                <meshStandardMaterial color="#b9b9bd" metalness={0.8} roughness={0.3} />
-              </mesh>
-            </group>
-          );
-        }),
-      )}
-    </group>
-    {/* the "dave yo" easy button on the dresser's free end, next to the TV */}
-    <EasyButton position={[DRESSER_X + TV_W / 2 + 4.8, -WALL_H / 2 + DRESSER_H, TV_Z]} world={[DRESSER_X + TV_W / 2 + 4.8, DRESSER_H, -HALF + TV_Z]} />
-    {/* TV: slim bezel + screen, standing on the dresser on two V-shaped feet */}
-    <group position={[DRESSER_X, TV_Y, TV_Z]}>
-      <mesh>
-        <boxGeometry args={[TV_W, TV_H, 1.4]} />
-        <meshStandardMaterial color="#0c0c0e" roughness={0.4} metalness={0.3} />
-      </mesh>
-      <mesh position={[0, 0, 0.75]}>
-        <planeGeometry args={[TV_W - 1.2, TV_H - 1.2]} />
-        {scoreTexture ? (
-          <meshStandardMaterial map={scoreTexture} emissive="#ffffff" emissiveMap={scoreTexture} emissiveIntensity={0.6} roughness={0.25} />
-        ) : (
-          <meshStandardMaterial color="#07101c" emissive="#1c3e6e" emissiveIntensity={0.5} roughness={0.25} />
+    <group>
+      {/* dresser body */}
+      <group position={[DRESSER_X, -WALL_H / 2 + DRESSER_H / 2, DRESSER_D / 2 + 0.5]}>
+        <mesh castShadow>
+          <boxGeometry args={[DRESSER_W, DRESSER_H, DRESSER_D]} />
+          <meshStandardMaterial color="#121214" roughness={0.55} metalness={0.1} />
+        </mesh>
+        {/* 2 rows × 3 drawers with slim metal pulls on the front (+z into the room) */}
+        {[0, 1].map((row) =>
+          [0, 1, 2].map((col) => {
+            const dw = DRESSER_W / 3 - 2;
+            const dh = DRESSER_H / 2 - 2;
+            const x = -DRESSER_W / 2 + DRESSER_W / 6 + col * (DRESSER_W / 3);
+            const y = DRESSER_H / 4 - row * (DRESSER_H / 2);
+            return (
+              <group key={`${row}-${col}`} position={[x, y, DRESSER_D / 2 + 0.05]}>
+                <mesh>
+                  <boxGeometry args={[dw, dh, 0.3]} />
+                  <meshStandardMaterial color="#1a1a1d" roughness={0.5} />
+                </mesh>
+                <mesh position={[0, 0, 0.5]}>
+                  <boxGeometry args={[dw * 0.4, 0.5, 0.6]} />
+                  <meshStandardMaterial color="#b9b9bd" metalness={0.8} roughness={0.3} />
+                </mesh>
+              </group>
+            );
+          }),
         )}
-      </mesh>
-      {/* V feet: each is two bars meeting at the TV's bottom edge and spreading front/back onto the dresser */}
-      {[-1, 1].map((s) => (
-        <group key={s} position={[s * (TV_W / 2 - 9), -TV_H / 2, 0]}>
-          {[-1, 1].map((d) => (
-            <mesh key={d} position={[0, -FOOT_H / 2, (d * FOOT_SPREAD) / 2]} rotation={[-d * Math.atan2(FOOT_SPREAD, FOOT_H), 0, 0]}>
-              <boxGeometry args={[1.6, Math.hypot(FOOT_H, FOOT_SPREAD), 1]} />
-              <meshStandardMaterial color="#1a1a1d" metalness={0.6} roughness={0.35} />
-            </mesh>
-          ))}
-          {/* rubber pads */}
-          {[-1, 1].map((d) => (
-            <mesh key={`p${d}`} position={[0, -FOOT_H + 0.2, d * FOOT_SPREAD]}>
-              <boxGeometry args={[2.4, 0.4, 2]} />
-              <meshStandardMaterial color="#0a0a0a" roughness={0.9} />
-            </mesh>
-          ))}
-        </group>
-      ))}
+      </group>
+      {/* the "dave yo" easy button on the dresser's free end, next to the TV */}
+      <EasyButton position={[DRESSER_X + TV_W / 2 + 4.8, -WALL_H / 2 + DRESSER_H, TV_Z]} world={[DRESSER_X + TV_W / 2 + 4.8, DRESSER_H, -HALF + TV_Z]} />
+      {/* TV: slim bezel + screen, standing on the dresser on two V-shaped feet */}
+      <group position={[DRESSER_X, TV_Y, TV_Z]}>
+        <mesh>
+          <boxGeometry args={[TV_W, TV_H, 1.4]} />
+          <meshStandardMaterial color="#0c0c0e" roughness={0.4} metalness={0.3} />
+        </mesh>
+        <mesh position={[0, 0, 0.75]}>
+          <planeGeometry args={[TV_W - 1.2, TV_H - 1.2]} />
+          {scoreTexture ? (
+            <meshStandardMaterial map={scoreTexture} emissive="#ffffff" emissiveMap={scoreTexture} emissiveIntensity={0.6} roughness={0.25} />
+          ) : (
+            <meshStandardMaterial color="#07101c" emissive="#1c3e6e" emissiveIntensity={0.5} roughness={0.25} />
+          )}
+        </mesh>
+        {/* V feet: each is two bars meeting at the TV's bottom edge and spreading front/back onto the dresser */}
+        {[-1, 1].map((s) => (
+          <group key={s} position={[s * (TV_W / 2 - 9), -TV_H / 2, 0]}>
+            {[-1, 1].map((d) => (
+              <mesh key={d} position={[0, -FOOT_H / 2, (d * FOOT_SPREAD) / 2]} rotation={[-d * Math.atan2(FOOT_SPREAD, FOOT_H), 0, 0]}>
+                <boxGeometry args={[1.6, Math.hypot(FOOT_H, FOOT_SPREAD), 1]} />
+                <meshStandardMaterial color="#1a1a1d" metalness={0.6} roughness={0.35} />
+              </mesh>
+            ))}
+            {/* rubber pads */}
+            {[-1, 1].map((d) => (
+              <mesh key={`p${d}`} position={[0, -FOOT_H + 0.2, d * FOOT_SPREAD]}>
+                <boxGeometry args={[2.4, 0.4, 2]} />
+                <meshStandardMaterial color="#0a0a0a" roughness={0.9} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </group>
     </group>
-  </group>
   );
 };
 
@@ -535,7 +525,12 @@ const subscribeDoors = (l: () => void) => {
     doorListeners.delete(l);
   };
 };
-const useClosetDoors = () => useSyncExternalStore(subscribeDoors, () => doorSnap, () => doorSnap);
+const useClosetDoors = () =>
+  useSyncExternalStore(
+    subscribeDoors,
+    () => doorSnap,
+    () => doorSnap,
+  );
 /** stays true for `ms` after `on` goes false — lets the door slide shut before the contents unmount */
 const useLingering = (on: boolean, ms = 1300) => {
   const [shown, setShown] = useState(on);
@@ -546,18 +541,18 @@ const useLingering = (on: boolean, ms = 1300) => {
   return shown || on;
 };
 
-/** `fake` renders a cheap glossy stand-in instead of a real reflection pass (only during the disco). */
-const MirrorPanel = ({ res, fake }: { res: number; fake?: boolean }) =>
+/**
+ * One pane of the closet's mirror wall. The real panes all read the single reflection pass of the
+ * <SharedMirror> around them; `fake` renders a cheap glossy stand-in instead (only during the disco).
+ */
+const MirrorPanel = ({ fake }: { fake?: boolean }) =>
   fake ? (
     <mesh>
       <planeGeometry args={[PANEL_W, CLOSET_H - 2]} />
       <meshStandardMaterial color="#cfd6dd" metalness={1} roughness={0.08} />
     </mesh>
   ) : (
-    <mesh>
-      <planeGeometry args={[PANEL_W, CLOSET_H - 2]} />
-      <MeshReflectorMaterial mirror={1} resolution={res} blur={[0, 0]} mixBlur={0} mixStrength={1} depthScale={0} color="#ffffff" metalness={0.2} roughness={0.05} />
-    </mesh>
+    <MirrorFace width={PANEL_W} height={CLOSET_H - 2} />
   );
 
 const PanelFrame = () => (
@@ -597,7 +592,7 @@ const ClothesRack = () => (
       <meshStandardMaterial color="#c9c9c9" metalness={0.8} roughness={0.3} />
     </mesh>
     {HANGER_ITEMS.map((it, i) => (
-      <group key={i} position={[-15 + i * 6, CLOSET_H / 2 - 7, CLOSET_D - 6.5]} rotation={[0, 0, (i % 3 - 1) * 0.04]}>
+      <group key={i} position={[-15 + i * 6, CLOSET_H / 2 - 7, CLOSET_D - 6.5]} rotation={[0, 0, ((i % 3) - 1) * 0.04]}>
         {/* hook + wooden shoulder bar */}
         <mesh position={[0, -0.9, 0]}>
           <cylinderGeometry args={[0.12, 0.12, 1.8, 6]} />
@@ -717,6 +712,7 @@ const HallOfFame = () => {
   const g = useRef<Group>(null);
   const [aimed, setAimed] = useState<string | null>(null);
   const aimedRef = useRef<string | null>(null);
+  const lastRay = useRef(0);
   const get = useThree((s) => s.get);
   useEffect(() => {
     void loadHof();
@@ -726,7 +722,12 @@ const HallOfFame = () => {
     // the whole trophy crowd disappears when the player is nowhere near the closet
     const near = Math.hypot(playerPos.x - HALF, playerPos.z) < 140;
     g.current.visible = near;
-    // the name plate belongs to whichever trophy the crosshair is directly on
+    // the name plate belongs to whichever trophy the crosshair is directly on. A recursive raycast
+    // over the whole crowd is the priciest thing in this room's frame, and ten times a second is
+    // plenty for a label that follows where you look.
+    const now = performance.now();
+    if (near && now - lastRay.current < 100) return;
+    lastRay.current = now;
     let id: string | null = null;
     if (near) {
       const { raycaster, camera } = get();
@@ -777,74 +778,74 @@ const ClosetInterior = () => {
   const wardrobeVisible = useLingering(doors.right);
   const stadiumVisible = useLingering(doors.left);
   return (
-  <group>
-    {/* shell: back, floor, ceiling, end caps, section dividers */}
-    <mesh position={[0, 0, 0.4]}>
-      <boxGeometry args={[CLOSET_W, CLOSET_H, 0.8]} />
-      <meshStandardMaterial color="#1b1c20" roughness={0.8} />
-    </mesh>
-    <mesh position={[0, -CLOSET_H / 2 + 0.4, CLOSET_D / 2]}>
-      <boxGeometry args={[CLOSET_W, 0.8, CLOSET_D]} />
-      <meshStandardMaterial color="#232428" roughness={0.8} />
-    </mesh>
-    <mesh position={[0, CLOSET_H / 2 - 0.4, CLOSET_D / 2]}>
-      <boxGeometry args={[CLOSET_W, 0.8, CLOSET_D]} />
-      <meshStandardMaterial color="#1b1c20" roughness={0.8} />
-    </mesh>
-    {[-1, 1].map((s) => (
-      <mesh key={s} position={[s * (CLOSET_W / 2 + 1), 0, (CLOSET_D + 2.4) / 2]}>
-        <boxGeometry args={[2, CLOSET_H, CLOSET_D + 2.4]} />
-        <meshStandardMaterial color={TRIM_COLOR} roughness={0.6} />
-      </mesh>
-    ))}
-    {[-1, 1].map((s) => (
-      <mesh key={`d${s}`} position={[s * (PANEL_W / 2), 0, CLOSET_D / 2]}>
-        <boxGeometry args={[1, CLOSET_H, CLOSET_D]} />
+    <group>
+      {/* shell: back, floor, ceiling, end caps, section dividers */}
+      <mesh position={[0, 0, 0.4]}>
+        <boxGeometry args={[CLOSET_W, CLOSET_H, 0.8]} />
         <meshStandardMaterial color="#1b1c20" roughness={0.8} />
       </mesh>
-    ))}
-    {/* recessed lights on the closet ceiling: a row near the doors and a row deep over the stadium */}
-    {[-PANEL_W, 0, PANEL_W].map((x) => (
-      <MoodBulb key={x} position={[x, CLOSET_H / 2 - 0.9, CLOSET_D - 6]}>
-        <cylinderGeometry args={[1.8, 1.8, 0.4, 16]} />
-      </MoodBulb>
-    ))}
-    {[14, 36].map((z) =>
-      [0, PANEL_W].map((x) => (
-        <MoodBulb key={`deep${x}-${z}`} position={[x, CLOSET_H / 2 - 0.9, z]}>
+      <mesh position={[0, -CLOSET_H / 2 + 0.4, CLOSET_D / 2]}>
+        <boxGeometry args={[CLOSET_W, 0.8, CLOSET_D]} />
+        <meshStandardMaterial color="#232428" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, CLOSET_H / 2 - 0.4, CLOSET_D / 2]}>
+        <boxGeometry args={[CLOSET_W, 0.8, CLOSET_D]} />
+        <meshStandardMaterial color="#1b1c20" roughness={0.8} />
+      </mesh>
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * (CLOSET_W / 2 + 1), 0, (CLOSET_D + 2.4) / 2]}>
+          <boxGeometry args={[2, CLOSET_H, CLOSET_D + 2.4]} />
+          <meshStandardMaterial color={TRIM_COLOR} roughness={0.6} />
+        </mesh>
+      ))}
+      {[-1, 1].map((s) => (
+        <mesh key={`d${s}`} position={[s * (PANEL_W / 2), 0, CLOSET_D / 2]}>
+          <boxGeometry args={[1, CLOSET_H, CLOSET_D]} />
+          <meshStandardMaterial color="#1b1c20" roughness={0.8} />
+        </mesh>
+      ))}
+      {/* recessed lights on the closet ceiling: a row near the doors and a row deep over the stadium */}
+      {[-PANEL_W, 0, PANEL_W].map((x) => (
+        <MoodBulb key={x} position={[x, CLOSET_H / 2 - 0.9, CLOSET_D - 6]}>
           <cylinderGeometry args={[1.8, 1.8, 0.4, 16]} />
         </MoodBulb>
-      )),
-    )}
-    {/* interior lights + contents only exist while their door is open (plus a linger for the
+      ))}
+      {[14, 36].map((z) =>
+        [0, PANEL_W].map((x) => (
+          <MoodBulb key={`deep${x}-${z}`} position={[x, CLOSET_H / 2 - 0.9, z]}>
+            <cylinderGeometry args={[1.8, 1.8, 0.4, 16]} />
+          </MoodBulb>
+        )),
+      )}
+      {/* interior lights + contents only exist while their door is open (plus a linger for the
         closing slide) — a shut closet costs almost nothing */}
-    {wardrobeVisible && <MoodPoint position={[-PANEL_W, CLOSET_H / 2 - 4, CLOSET_D - 6]} intensity={14} />}
-    {stadiumVisible && (
-      <>
-        <MoodPoint position={[PANEL_W, CLOSET_H / 2 - 4, 14]} intensity={16} />
-        <MoodPoint position={[PANEL_W, CLOSET_H / 2 - 4, 38]} intensity={16} />
-      </>
-    )}
-    {/* the wardrobe bay is shallow — its own back wall, so only the stadium runs deep */}
-    <mesh position={[-PANEL_W, 0, CLOSET_D - 14]}>
-      <boxGeometry args={[PANEL_W, CLOSET_H, 0.8]} />
-      <meshStandardMaterial color="#1b1c20" roughness={0.8} />
-    </mesh>
-    {/* wardrobe behind the right door (viewer-right = wall-local -x), stadium behind the left */}
-    {wardrobeVisible && (
-      <group position={[-PANEL_W, 0, 0]}>
-        <ClothesRack />
-      </group>
-    )}
-    {stadiumVisible && (
-      <group position={[PANEL_W, 0, 0]}>
-        <Bleachers />
-        <HallOfFame />
-        <HofPlaque />
-      </group>
-    )}
-  </group>
-);
+      {wardrobeVisible && <MoodPoint position={[-PANEL_W, CLOSET_H / 2 - 4, CLOSET_D - 6]} intensity={14} />}
+      {stadiumVisible && (
+        <>
+          <MoodPoint position={[PANEL_W, CLOSET_H / 2 - 4, 14]} intensity={16} />
+          <MoodPoint position={[PANEL_W, CLOSET_H / 2 - 4, 38]} intensity={16} />
+        </>
+      )}
+      {/* the wardrobe bay is shallow — its own back wall, so only the stadium runs deep */}
+      <mesh position={[-PANEL_W, 0, CLOSET_D - 14]}>
+        <boxGeometry args={[PANEL_W, CLOSET_H, 0.8]} />
+        <meshStandardMaterial color="#1b1c20" roughness={0.8} />
+      </mesh>
+      {/* wardrobe behind the right door (viewer-right = wall-local -x), stadium behind the left */}
+      {wardrobeVisible && (
+        <group position={[-PANEL_W, 0, 0]}>
+          <ClothesRack />
+        </group>
+      )}
+      {stadiumVisible && (
+        <group position={[PANEL_W, 0, 0]}>
+          <Bleachers />
+          <HallOfFame />
+          <HofPlaque />
+        </group>
+      )}
+    </group>
+  );
 };
 
 const Closet = () => {
@@ -920,20 +921,24 @@ const Closet = () => {
       <group position={[0, 0, -CLOSET_D]}>
         <ClosetInterior />
       </group>
-      {/* fixed middle panel on the recessed track */}
-      <group position={[0, 0, DOOR_Z - 0.9]}>
-        <MirrorPanel res={q.mirrorRes} fake={disco} />
-        <PanelFrame />
-      </group>
-      {/* sliding doors on the front track */}
-      <group ref={leftRef} position={[PANEL_W, 0, DOOR_Z]}>
-        <MirrorPanel res={Math.max(256, q.mirrorRes / 2)} fake={disco} />
-        <PanelFrame />
-      </group>
-      <group ref={rightRef} position={[-PANEL_W, 0, DOOR_Z]}>
-        <MirrorPanel res={Math.max(256, q.mirrorRes / 2)} fake={disco} />
-        <PanelFrame />
-      </group>
+      {/* one reflection for all three panes: the doors sit 0.9 in front of the middle panel's plane,
+          close enough that nobody can see the parallax. Off during the disco (the panes go fake). */}
+      <SharedMirror width={PANEL_W * 3} height={CLOSET_H - 2} res={q.mirrorRes} position={[0, 0, DOOR_Z - 0.9]} enabled={!disco}>
+        {/* fixed middle panel on the recessed track */}
+        <group position={[0, 0, DOOR_Z - 0.9]}>
+          <MirrorPanel fake={disco} />
+          <PanelFrame />
+        </group>
+        {/* sliding doors on the front track */}
+        <group ref={leftRef} position={[PANEL_W, 0, DOOR_Z]}>
+          <MirrorPanel fake={disco} />
+          <PanelFrame />
+        </group>
+        <group ref={rightRef} position={[-PANEL_W, 0, DOOR_Z]}>
+          <MirrorPanel fake={disco} />
+          <PanelFrame />
+        </group>
+      </SharedMirror>
     </group>
   );
 };
@@ -996,7 +1001,12 @@ const Room = () => (
       <MoodSwitch x={(WIN_W / 2 + HALF) / 2 - MIRROR_W / 2 - MIRROR_BORDER - 6} />
     </Wall>
     {/* right wall (+x): mirrored closet */}
-    <Wall position={[HALF, WALL_H / 2, 0]} rotation={[0, -Math.PI / 2, 0]} cutout={[0, -WALL_H / 2 + CLOSET_H / 2, CLOSET_W, CLOSET_H]} baseboardGap={[0, CLOSET_W + 4]}>
+    <Wall
+      position={[HALF, WALL_H / 2, 0]}
+      rotation={[0, -Math.PI / 2, 0]}
+      cutout={[0, -WALL_H / 2 + CLOSET_H / 2, CLOSET_W, CLOSET_H]}
+      baseboardGap={[0, CLOSET_W + 4]}
+    >
       <Closet />
       {/* stats poster on the free stretch between the closet and the door-side corner (wall-local +x = world +z) */}
       <StatsPoster x={81} />

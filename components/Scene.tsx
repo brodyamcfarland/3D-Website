@@ -1,6 +1,7 @@
 import { Physics, useContactMaterial } from "@react-three/cannon";
 import { Canvas } from "@react-three/fiber";
-import { Dispatch, SetStateAction, Suspense } from "react";
+import { PerformanceMonitor } from "@react-three/drei";
+import { Dispatch, SetStateAction, Suspense, useState } from "react";
 import { QualityContext, useQuality } from "../lib/quality";
 import { ROOMS, useRoom } from "../lib/rooms";
 import Player, { GRAVITY } from "./Player";
@@ -61,9 +62,13 @@ const Scene = ({ setLoading }: Props) => {
   const { room } = useRoom();
   const def = ROOMS[room];
   const RoomScene = def.Scene;
+  // Start at the tier's best pixel ratio and let the monitor walk it down on a machine that can't
+  // hold the frame rate (and back up when it can): resolution is the cheapest thing to give up.
+  const maxDpr = Math.min(q.dpr[1], typeof window === "undefined" ? 1 : window.devicePixelRatio || 1);
+  const [dpr, setDpr] = useState(maxDpr);
   return (
     <Canvas
-      dpr={q.dpr}
+      dpr={dpr}
       camera={{ ...CAMERA, fov: q.isTouch ? 88 : 75 }}
       gl={{ antialias: q.tier === "high", powerPreference: "high-performance" }}
       performance={{ min: 0.5 }}
@@ -71,6 +76,13 @@ const Scene = ({ setLoading }: Props) => {
     >
       {/* Context does not cross the Canvas renderer boundary automatically; re-provide it. */}
       <QualityContext.Provider value={q}>
+        {/* factor 1 = maxDpr, where we start (drei's default of 0.5 would drop it on the first incline) */}
+        <PerformanceMonitor
+          factor={1}
+          flipflops={3}
+          onChange={({ factor }) => setDpr(Math.round((q.dpr[0] + (maxDpr - q.dpr[0]) * factor) * 4) / 4)}
+          onFallback={() => setDpr(q.dpr[0])}
+        />
         <color attach="background" args={[def.background]} />
         {/* soft fill; each room's own lights do the real work. Follows day / night and the mood switch. */}
         <MoodAmbient />

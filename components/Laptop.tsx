@@ -1,7 +1,7 @@
 import { useCompoundBody } from "@react-three/cannon";
 import { RoundedBox, useTexture } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Group, SRGBColorSpace, Vector3 } from "three";
 import { desk, DESK_TRAVEL } from "../lib/desk";
 import { registerInteractable } from "../lib/interact";
@@ -93,8 +93,11 @@ const Laptop = ({ name, position = [0, 0, 0], scale = 1, onDesk = false, rotatio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, x, y, z, s, rotationY]);
 
+  // ride the standing desk — but only message the physics worker while the desk is actually moving
+  const sentLift = useRef(NaN);
   useFrame(() => {
-    if (!onDesk) return;
+    if (!onDesk || desk.lift === sentLift.current) return;
+    sentLift.current = desk.lift;
     const dy = -DESK_TRAVEL * (1 - desk.lift);
     api.position.set(x, y + dy, z);
     api.rotation.set(0, rotationY, 0);

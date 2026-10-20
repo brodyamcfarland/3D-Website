@@ -8,6 +8,7 @@ import { player } from "../../lib/player";
 import { getArcadeMine } from "../../lib/arcadeScore";
 import { addPoints, finishRun, getRun, resetRun, roundLeft, startRun } from "../../lib/arcadeRun";
 import { playSfx } from "../../lib/sfx";
+import { drawOnTop } from "../../lib/overlay";
 import { GRAVITY } from "../Player";
 import { GROUND_MAT } from "../../lib/collision";
 import { HUB_X1, RIGHT_X1 } from "../../lib/arcade";
@@ -232,6 +233,8 @@ const ArrowRange = () => {
   const meshes = useRef<Group>(null);
   const canPool = useRef<Group>(null);
   const bow = useRef<Group>(null);
+  // drawn over the world, so the held bow never cuts into the counter you shoot from
+  useEffect(() => (bow.current ? drawOnTop(bow.current) : undefined), []);
   const nock = useRef<Group>(null);
   const stringTop = useRef<Mesh>(null);
   const stringBot = useRef<Mesh>(null);
@@ -523,7 +526,7 @@ const ArrowRange = () => {
         ))}
       </group>
 
-{/* The arrows in flight — same fixed pool.
+      {/* The arrows in flight — same fixed pool.
 
           Each is a GROUP with the shaft laid along z inside it, because the frame loop aims these
           with lookAt. A bare cylinder is built along y, so it came out square across the flight path

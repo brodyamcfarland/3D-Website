@@ -112,9 +112,8 @@ export interface Peer {
   i: number;
   name: string;
   skin: AvatarSkin;
-  /** interpolation endpoints: we render ~INTERP_MS behind the newest packet */
-  from: { p: Vector3; y: number; t: number };
-  to: { p: Vector3; y: number; t: number };
+  /** the last few poses, oldest first, stamped with arrival time; rendered ~INTERP_MS behind (see samplePeer) */
+  buf: PeerSample[];
   flags: number;
   /** False until the first position packet lands. A join packet carries no coordinates, so a peer
    *  starts life at the room origin — which renders as a body standing waist-deep in the floor at
@@ -129,6 +128,37 @@ export interface Peer {
 /** Render peers this far in the past so there is always a packet on both sides to lerp between.
  *  One send interval plus a margin. */
 export const INTERP_MS = 1000 / SEND_HZ + 60;
+
+export interface PeerSample {
+  p: Vector3;
+  y: number;
+  t: number;
+}
+const BUF_LEN = 6; // ~0.75 s at SEND_HZ: comfortably more than INTERP_MS of history
+
+/**
+ * Where to draw a peer at render time `t` (already INTERP_MS in the past): between the two samples
+ * that bracket it. Keeping a short history instead of just the last two packets is what stops the
+ * pause-then-snap: with two, every arrival replaced the segment the renderer was still halfway along.
+ */
+export const samplePeer = (peer: Peer, t: number, out: Vector3): number => {
+  const b = peer.buf;
+  if (t <= b[0].t) return (out.copy(b[0].p), b[0].y);
+  for (let i = 1; i < b.length; i++) {
+    if (t <= b[i].t) {
+      const a = b[i - 1],
+        c = b[i];
+      const k = (t - a.t) / (c.t - a.t || 1);
+      out.lerpVectors(a.p, c.p, k);
+      let d = (c.y - a.y) % (Math.PI * 2); // shortest way round, so a turn past ±π doesn't spin
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return a.y + d * k;
+    }
+  }
+  const last = b[b.length - 1];
+  return (out.copy(last.p), last.y); // they stopped sending: they stopped moving
+};
 
 const peers = new Map<number, Peer>();
 let myIndex: number | null = null;
@@ -403,12 +433,19 @@ const onMessage = (m: ServerMsg) => {
       const peer = peers.get(m.i);
       if (!peer) return;
       const now = performance.now();
-      const to = { p: new Vector3(m.p[0], m.p[1], m.p[2]), y: m.y, t: now };
-      // On the FIRST packet both ends of the interpolation are the new spot: the placeholder the
-      // peer was created with sits at the room origin, and lerping out of it would walk a body up
-      // through the floor in the middle of the room.
-      peer.from = peer.placed ? peer.to : { p: to.p.clone(), y: to.y, t: now };
-      peer.to = to;
+      const sample = { p: new Vector3(m.p[0], m.p[1], m.p[2]), y: m.y, t: now };
+      // On the FIRST packet the history is just the new spot: the placeholder the peer was created
+      // with sits at the room origin, and lerping out of it would walk a body up through the floor.
+      if (!peer.placed) peer.buf = [sample];
+      else {
+        // Nothing is sent while standing still, so after a pause the previous sample can be seconds
+        // old. Pin "they were still there" one send interval before this one, or the peer would
+        // drift across the whole pause instead of starting to walk when they did.
+        const prev = peer.buf[peer.buf.length - 1];
+        if (now - prev.t > 2 * (1000 / SEND_HZ)) peer.buf.push({ p: prev.p.clone(), y: prev.y, t: now - 1000 / SEND_HZ });
+        peer.buf.push(sample);
+        if (peer.buf.length > BUF_LEN) peer.buf.splice(0, peer.buf.length - BUF_LEN);
+      }
       peer.placed = true;
       peer.flags = m.f;
       return;
@@ -477,8 +514,7 @@ const addPeer = (info: PeerInfo) => {
     i: info.i,
     name: info.n,
     skin: info.s,
-    from: { p: p.clone(), y: 0, t: now },
-    to: { p: p.clone(), y: 0, t: now },
+    buf: [{ p, y: 0, t: now }],
     flags: 0,
     placed: false, // the origin above is a placeholder; nothing renders until a real packet lands
     said: { tokens: CHAT_BURST, t: now, last: "" },

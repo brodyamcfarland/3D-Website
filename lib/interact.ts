@@ -83,11 +83,19 @@ export const setPrompt = (text: string | null, anchor?: Vector3) => {
     if (prompt === null) return;
     prompt = null;
   } else {
-    if (prompt && prompt.text === text && anchor && prompt.anchor.equals(anchor)) return;
+    // Same words, new spot (it follows something you're holding): move it in place. PromptLabel
+    // tracks the anchor every frame, so only a change of TEXT needs a React render — before, a
+    // moving anchor re-rendered the label sixty times a second.
+    if (prompt && prompt.text === text) {
+      if (anchor) prompt.anchor.copy(anchor);
+      return;
+    }
     prompt = { text, anchor: (anchor ?? new Vector3()).clone() };
   }
   listeners.forEach((l) => l());
 };
+/** The live prompt, for per-frame readers (its anchor moves without a render). */
+export const getPrompt = () => prompt;
 
 const subscribe = (l: () => void) => {
   listeners.add(l);

@@ -27,7 +27,7 @@ import { GROUP_BALL, GROUP_PLAYER, GROUP_REMOTE, GROUP_WORLD, MAT_PLAYER, PLAYER
 import { DESK_MOUSE, PHONE_SCALE } from "../lib/desk";
 import { TABLE_H, TABLE_X, TABLE_Z } from "./Furniture";
 import PhoneModel from "./PhoneModel";
-import { getRoom, ROOMS, useRoom, type RoomId } from "../lib/rooms";
+import { getRoom, isSwapping, ROOMS, useRoom, type RoomId } from "../lib/rooms";
 import { ARCADE_DOOR_X, ARM_Z1, LEFT_X0, RIGHT_X1, STEM_Z0 } from "../lib/arcade";
 
 interface Props {
@@ -55,6 +55,7 @@ const COYOTE = 0.12; // you can still jump this long after walking off an edge
 const JUMP_BUFFER = 0.15; // a press this soon before landing fires the moment you touch down
 const JUMP_LOCK = 0.2; // no second jump for this long after one (nothing mid-air can be mistaken for ground)
 const CROUCH_DROP = 11; // how far the eye drops when crouching
+const KILL_Y = -150; // below every floor in every room: falling past this means we left the world
 const LOOK = 0.0022;
 const TOUCH_LOOK = 0.005;
 
@@ -96,7 +97,6 @@ const phoneE = new Euler();
 const phoneOff = new Vector3();
 const tmpBall = new Vector3();
 const ZERO = new Vector3(); // the recall arc is positional, so peers get no velocity to extrapolate along
-
 
 let lastStride = 0; // footstep tracker (a step at each half leg-swing cycle)
 
@@ -370,7 +370,19 @@ const Player = ({ setLoading }: Props) => {
   }));
   const pos = useRef(new Vector3(...ROOMS[getRoom()].spawn));
   const vel = useRef(new Vector3());
-  useEffect(() => body.position.subscribe((p) => pos.current.set(p[0], p[1], p[2])), [body]);
+  // When the worker last reported a NEW position. It posts every frame, but only moves the body on
+  // its fixed 60 Hz step, so on a faster screen most frames repeat the last position; the camera
+  // extrapolates across those (see "camera follows the body") instead of stuttering at 60 Hz.
+  const posAt = useRef(0);
+  const smoothPos = useRef(new Vector3());
+  useEffect(
+    () =>
+      body.position.subscribe((p) => {
+        if (p[0] !== pos.current.x || p[1] !== pos.current.y || p[2] !== pos.current.z) posAt.current = performance.now();
+        pos.current.set(p[0], p[1], p[2]);
+      }),
+    [body],
+  );
   useEffect(() => body.velocity.subscribe((v) => vel.current.set(v[0], v[1], v[2])), [body]);
 
   const yaw = useRef(0); // camera default looks down -z, i.e. into the room from the door
@@ -452,6 +464,13 @@ const Player = ({ setLoading }: Props) => {
   const ballVel = useRef(new Vector3());
   useEffect(() => ball.position.subscribe((p) => ballPos.current.set(p[0], p[1], p[2])), [ball]);
   useEffect(() => ball.velocity.subscribe((v) => ballVel.current.set(v[0], v[1], v[2])), [ball]);
+  // The ball stays where it was left when you change rooms (R calls it over), but a ball at rest is
+  // asleep, and a sleeping body does not notice the floor under it unmounting: it would hang in the
+  // air of the new room. Wake it, and it either drops onto what is there or falls out of bounds and
+  // the lost-ball check below sends it home.
+  useEffect(() => {
+    if (!held.current) ball.wakeUp();
+  }, [room, ball]);
 
   const pickUp = useCallback(() => {
     claimBall(); // optimistic — the room refuses if someone else already has it, and setOnLostBall drops it
@@ -666,6 +685,24 @@ const Player = ({ setLoading }: Props) => {
   useFrame((state, dt) => {
     const cam = state.camera;
 
+    // Mid room swap the new room's colliders may not exist yet (its chunk is still loading, behind
+    // the black veil), so the body is held at the spawn rather than left to fall through where the
+    // floor will be. And if anything ever does drop us out of the world, put us back at the spawn.
+    const swapping = isSwapping();
+    if (swapping || pos.current.y < KILL_Y) {
+      const [sx, sy, sz] = ROOMS[getRoom()].spawn;
+      if (swapping) {
+        body.position.set(sx, sy, sz);
+        body.velocity.set(0, 0, 0);
+        pos.current.set(sx, sy, sz);
+        vel.current.set(0, 0, 0);
+        vyCmd.current = 0;
+        camY.current = sy - PLAYER_R + EYE;
+        return;
+      }
+      respawn.to = [sx, sy, sz];
+    }
+
     // A game asked to put us somewhere (lib/player.ts). Taken at the top of the frame so the rest of
     // this callback runs against the new position rather than the one we just left, and the vertical
     // state is cleared with it — otherwise you arrive still carrying the fall that killed you.
@@ -769,8 +806,13 @@ const Player = ({ setLoading }: Props) => {
     bob.current += (moving ? 9 : 0) * dt;
     throwAnim.current = Math.max(0, throwAnim.current - dt * 4);
 
-    // camera follows the body
-    const p = pos.current;
+    // camera follows the body, carried forward along its reported velocity for however long ago the
+    // last physics step landed (capped at ~1.5 steps, so a stalled worker can't fling the view).
+    // Horizontal only: the eye height has its own filter below.
+    const age = Math.min(0.025, (performance.now() - posAt.current) / 1000);
+    const p = smoothPos.current.copy(pos.current);
+    p.x += vel.current.x * age;
+    p.z += vel.current.z * age;
     playerPos.copy(p);
     playerView.yaw = yaw.current;
     if (netEnabled() && player.started) {
@@ -829,14 +871,14 @@ const Player = ({ setLoading }: Props) => {
     // Kept as two primitives rather than an object: this runs every frame.
     let actKind: ActionKind | null = null;
     let actLabel = "";
-    if (getViewing()) (actKind = "close"), (actLabel = "close");
-    else if (player.deskMode) (actKind = "desk"), (actLabel = "let go");
-    else if (holdingPhone && near && near.id === "phone-stand") (actKind = "use"), (actLabel = "dock phone");
-    else if (holdingPhone) (actKind = "phone"), (actLabel = "unlock");
-    else if (holdingCan) (actKind = "drink"), (actLabel = "drink");
-    else if (near && !near.hidden) (actKind = "use"), (actLabel = near.short ? near.short() : shortLabel(near.label() ?? ""));
+    if (getViewing()) ((actKind = "close"), (actLabel = "close"));
+    else if (player.deskMode) ((actKind = "desk"), (actLabel = "let go"));
+    else if (holdingPhone && near && near.id === "phone-stand") ((actKind = "use"), (actLabel = "dock phone"));
+    else if (holdingPhone) ((actKind = "phone"), (actLabel = "unlock"));
+    else if (holdingCan) ((actKind = "drink"), (actLabel = "drink"));
+    else if (near && !near.hidden) ((actKind = "use"), (actLabel = near.short ? near.short() : shortLabel(near.label() ?? "")));
     // nothing in reach: offer the ball back, but only once the shot has had time to land
-    else if (canRecallBall()) (actKind = "recall"), (actLabel = "get ball");
+    else if (canRecallBall()) ((actKind = "recall"), (actLabel = "get ball"));
     setHudActions(actKind, actLabel, player.hasBall || holdingPhone || player.chargeable !== null);
 
     if (player.deskMode || getViewing()) {

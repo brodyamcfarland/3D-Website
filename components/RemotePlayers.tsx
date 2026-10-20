@@ -3,7 +3,7 @@ import { Billboard } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import { Group, Mesh, Vector3 } from "three";
-import { F_BALL, F_CROUCH, F_MOVING, INTERP_MS, usePeers, type Peer } from "../lib/net";
+import { F_BALL, F_CROUCH, F_MOVING, INTERP_MS, samplePeer, usePeers, type Peer } from "../lib/net";
 import { useQuality } from "../lib/quality";
 import { playChatter } from "../lib/sfx";
 import { ChatBubble, NamePlate, WalkingAvatar } from "./avatarPieces";
@@ -13,7 +13,7 @@ import { GROUP_BALL, GROUP_REMOTE, PLAYER_R } from "../lib/collision";
  * Everyone else in the room. Renders nothing at all when multiplayer is off or nobody else is
  * here, so the single-player scene is untouched.
  *
- * Peers are drawn ~INTERP_MS behind the newest packet and lerped between the last two, which is
+ * Peers are drawn ~INTERP_MS behind the newest packet and lerped through the last few, which is
  * what lets the client send only 8 packets a second (and none at all while standing still)
  * without anyone looking like they are teleporting.
  */
@@ -27,20 +27,14 @@ const SWING_PER_UNIT = 0.11;
 
 const tmp = new Vector3();
 
-/** Shortest-path angle lerp, so a peer turning past ±π doesn't spin the long way round. */
-const lerpAngle = (a: number, b: number, t: number) => {
-  let d = (b - a) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
-};
-
 const RemotePlayer = ({ peer, showName }: { peer: Peer; showName: boolean }) => {
   const root = useRef<Group>(null);
   const swing = useRef(0);
   const carrying = useRef(false);
   const lastPos = useRef(new Vector3());
   const placed = useRef(false); // the collider starts parked underground until the first real pose
+  const bodyAt = useRef(new Vector3()); // where the collider was last put, for its velocity
+  const bodyMoving = useRef(false);
 
   // The bubble is state (it changes the rendered tree), but `peer.chat` is mutated by the net layer,
   // so it's read here rather than being a prop. Set only on change — a per-frame setState would thrash.
@@ -65,7 +59,7 @@ const RemotePlayer = ({ peer, showName }: { peer: Peer; showName: boolean }) => 
     collisionFilterMask: GROUP_BALL,
   }));
 
-  useFrame(() => {
+  useFrame((_, dt) => {
     const g = root.current;
     if (!g) return;
 
@@ -78,12 +72,8 @@ const RemotePlayer = ({ peer, showName }: { peer: Peer; showName: boolean }) => 
     }
     g.visible = true;
 
-    // ---------- interpolate between the last two packets ----------
-    const now = performance.now() - INTERP_MS;
-    const span = peer.to.t - peer.from.t;
-    const a = span > 0 ? Math.max(0, Math.min(1, (now - peer.from.t) / span)) : 1;
-    tmp.lerpVectors(peer.from.p, peer.to.p, a);
-    const renderYaw = lerpAngle(peer.from.y, peer.to.y, a);
+    // ---------- interpolate through the recent packets, INTERP_MS behind ----------
+    const renderYaw = samplePeer(peer, performance.now() - INTERP_MS, tmp);
 
     // ---------- walk cycle from apparent speed ----------
     const moved = Math.hypot(tmp.x - lastPos.current.x, tmp.z - lastPos.current.z);
@@ -100,8 +90,16 @@ const RemotePlayer = ({ peer, showName }: { peer: Peer; showName: boolean }) => 
     // pushed when it actually moved: every api call crosses the bridge to the physics worker, and a
     // room of people standing still was posting one message per peer per frame for nothing.
     if (moved > 0.01 || !placed.current) {
+      // A Kinematic body only shoves what it touches by its velocity; set the position alone and it
+      // teleports through the ball instead of knocking it. One extra message, only while moving.
+      if (placed.current && dt > 0) remoteBody.velocity.set((tmp.x - bodyAt.current.x) / dt, 0, (tmp.z - bodyAt.current.z) / dt);
       placed.current = true;
       remoteBody.position.set(tmp.x, tmp.y - crouch, tmp.z);
+      bodyAt.current.copy(tmp);
+      bodyMoving.current = true;
+    } else if (bodyMoving.current) {
+      bodyMoving.current = false;
+      remoteBody.velocity.set(0, 0, 0);
     }
 
     // chat bubbles expire on the client — the room has no timers by design

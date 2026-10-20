@@ -140,6 +140,8 @@ const MiniFridge = () => {
   const door = useRef<Group>(null);
   const open = useRef(false);
   const light = useRef<PointLight>(null);
+  // the liner, shelves and twelve cans are ~100 draw calls nobody can see with the door shut
+  const inside = useRef<Group>(null);
   const get = useThree((s) => s.get);
   const [taken, setTaken] = useState<boolean[]>(() => DRINKS.map(() => false));
   const aimed = useRef<number>(-1); // index of the drink under the crosshair
@@ -187,6 +189,7 @@ const MiniFridge = () => {
     if (door.current) {
       const target = open.current ? DOOR_OPEN : 0;
       door.current.rotation.y += (target - door.current.rotation.y) * Math.min(1, dt * 8);
+      if (inside.current) inside.current.visible = open.current || door.current.rotation.y < -0.01;
     }
     if (light.current) light.current.intensity += ((open.current ? 40 : 0) - light.current.intensity) * Math.min(1, dt * 8);
     // which drink is under the crosshair? nearest untaken drink to the camera ray, within a small tolerance
@@ -237,39 +240,41 @@ const MiniFridge = () => {
           </>
         );
       })()}
-      {/* interior cavity: bright white liner */}
-      <mesh position={[0, h / 2, 0.6]}>
-        <boxGeometry args={[w - 1.7, h - 1.7, d - 2.6]} />
-        <meshStandardMaterial color="#eef1f4" roughness={0.8} side={BackSide} />
-      </mesh>
-      {/* wire shelves */}
-      {SHELF_YS.map((y, i) => (
-        <group key={i} position={[0, y, 0.6]}>
-          <mesh>
-            <boxGeometry args={[w - 1.8, 0.2, d - 3]} />
-            <meshStandardMaterial color="#d9dde2" metalness={0.6} roughness={0.3} />
-          </mesh>
-          {[-2.6, -1.3, 0, 1.3, 2.6].map((z) => (
-            <mesh key={z} position={[0, 0.15, z]}>
-              <boxGeometry args={[w - 1.8, 0.12, 0.12]} />
-              <meshStandardMaterial color="#f4f6f8" metalness={0.7} roughness={0.25} />
+      <group ref={inside} visible={false}>
+        {/* interior cavity: bright white liner */}
+        <mesh position={[0, h / 2, 0.6]}>
+          <boxGeometry args={[w - 1.7, h - 1.7, d - 2.6]} />
+          <meshStandardMaterial color="#eef1f4" roughness={0.8} side={BackSide} />
+        </mesh>
+        {/* wire shelves */}
+        {SHELF_YS.map((y, i) => (
+          <group key={i} position={[0, y, 0.6]}>
+            <mesh>
+              <boxGeometry args={[w - 1.8, 0.2, d - 3]} />
+              <meshStandardMaterial color="#d9dde2" metalness={0.6} roughness={0.3} />
             </mesh>
-          ))}
-        </group>
-      ))}
-      {/* drinks, one per slot; a grabbed one disappears */}
-      {DRINKS.map((drink, i) =>
-        taken[i] ? null : (
-          <group key={i} position={[drink.pos[0], drink.pos[1], drink.pos[2] + 0.6]}>
-            {drink.kind === "spicy" ? <SpicyCan /> : <BeerCan />}
+            {[-2.6, -1.3, 0, 1.3, 2.6].map((z) => (
+              <mesh key={z} position={[0, 0.15, z]}>
+                <boxGeometry args={[w - 1.8, 0.12, 0.12]} />
+                <meshStandardMaterial color="#f4f6f8" metalness={0.7} roughness={0.25} />
+              </mesh>
+            ))}
           </group>
-        ),
-      )}
-      {/* interior light: a glowing strip at the top plus a point light that comes on with the door */}
-      <mesh position={[0, h - 1.2, -d / 2 + 2.2]}>
-        <boxGeometry args={[w - 3, 0.4, 1.2]} />
-        <meshStandardMaterial color="#ffffff" emissive="#eaf4ff" emissiveIntensity={1.5} />
-      </mesh>
+        ))}
+        {/* drinks, one per slot; a grabbed one disappears */}
+        {DRINKS.map((drink, i) =>
+          taken[i] ? null : (
+            <group key={i} position={[drink.pos[0], drink.pos[1], drink.pos[2] + 0.6]}>
+              {drink.kind === "spicy" ? <SpicyCan /> : <BeerCan />}
+            </group>
+          ),
+        )}
+        {/* interior light: a glowing strip at the top plus a point light that comes on with the door */}
+        <mesh position={[0, h - 1.2, -d / 2 + 2.2]}>
+          <boxGeometry args={[w - 3, 0.4, 1.2]} />
+          <meshStandardMaterial color="#ffffff" emissive="#eaf4ff" emissiveIntensity={1.5} />
+        </mesh>
+      </group>
       <pointLight ref={light} position={[0, h - 2.5, -d / 2 + 3]} intensity={0} color="#eaf4ff" decay={1.5} distance={40} />
       {/* hinges: two steel barrels on the right edge, straddling door and cabinet */}
       {[4, h - 4].map((y) => (
@@ -716,9 +721,7 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
         e.maxX = Math.max(e.maxX, bx1);
         e.minY = Math.min(e.minY, by0 - r);
       }
-      anchors.current = new Map(
-        [...acc.entries()].map(([id, e]) => [id, { ...e.a, x: (e.minX + e.maxX) / 2, y: e.minY, at: e.at || undefined }]),
-      );
+      anchors.current = new Map([...acc.entries()].map(([id, e]) => [id, { ...e.a, x: (e.minX + e.maxX) / 2, y: e.minY, at: e.at || undefined }]));
       mountsDirty.current = true;
       // the highlighted artist's set was just replaced, so re-point at the fresh one
       if (highlighted.current) setHighlight(anchors.current.get(highlighted.current)?.strokeIds ?? null);
@@ -812,9 +815,7 @@ const BoardArtists = ({ board }: { board: RefObject<Mesh | null> }) => {
     // plus a sort and a join, 60 times a second, to detect nothing almost every time.
     if (mountsDirty.current) {
       mountsDirty.current = false;
-      const alive = [...anim.current.keys()]
-        .map((id) => ({ id, at: anchors.current.get(id)?.at }))
-        .sort((p, q) => (p.id < q.id ? -1 : 1)); // stable mount order, independent of rank
+      const alive = [...anim.current.keys()].map((id) => ({ id, at: anchors.current.get(id)?.at })).sort((p, q) => (p.id < q.id ? -1 : 1)); // stable mount order, independent of rank
       setMounted(alive);
       void fetchNames(alive.map((m) => m.id)).then(() => setTick((n) => n + 1)); // re-render once looks/names arrive
     }

@@ -42,16 +42,40 @@ const CeilingColliders = () => {
 // ---------- disco mode: a spinning mirror ball with light shafts replaces the fan while it's off ----------
 const DISCO_COLORS = ["#ff4d6d", "#4ec2e2", "#ffd166", "#7c3aed", "#2bd47d", "#ff8a3d"];
 
-const DiscoBall = () => {
-  const low = useQuality().tier === "low"; // phones get half the shafts and one wash light
-  const ball = useRef<Group>(null);
+/**
+ * The disco's hue-cycling wash. Always mounted and faded by intensity rather than mounted with the
+ * disco ball: adding or removing a light changes the light count every lit material is compiled
+ * for, so mounting these with the ball recompiled the whole room the moment the chain was pulled.
+ */
+const DiscoLights = ({ on }: { on: boolean }) => {
+  const low = useQuality().tier === "low"; // phones get one wash light
   const l1 = useRef<PointLight>(null);
   const l2 = useRef<PointLight>(null);
   useFrame((state, dt) => {
-    if (ball.current) ball.current.rotation.y += dt * 1.1;
     const t = state.clock.elapsedTime;
-    l1.current?.color.setHSL((t * 0.12) % 1, 0.9, 0.6);
-    l2.current?.color.setHSL((t * 0.12 + 0.5) % 1, 0.9, 0.6);
+    const f = Math.min(1, dt * 3);
+    for (const [l, max, phase] of [
+      [l1.current, 70, 0],
+      [l2.current, 45, 0.5],
+    ] as const) {
+      if (!l) continue;
+      l.intensity += ((on ? max : 0) - l.intensity) * f;
+      if (on) l.color.setHSL((t * 0.12 + phase) % 1, 0.9, 0.6);
+    }
+  });
+  return (
+    <group position={[0, WALL_H - 14, 0]}>
+      <pointLight ref={l1} position={[0, 0, 0]} intensity={0} decay={1} color="#ff4d6d" />
+      {!low && <pointLight ref={l2} position={[0, -6, 0]} intensity={0} decay={1} color="#4ec2e2" />}
+    </group>
+  );
+};
+
+const DiscoBall = () => {
+  const low = useQuality().tier === "low"; // phones get half the shafts
+  const ball = useRef<Group>(null);
+  useFrame((_, dt) => {
+    if (ball.current) ball.current.rotation.y += dt * 1.1;
   });
   return (
     <group position={[0, WALL_H - 4, 0]}>
@@ -82,20 +106,17 @@ const DiscoBall = () => {
         ]
           .filter((_, i) => !low || i % 2 === 0)
           .map((s, i) => (
-          <group key={i} rotation={[0, s.yaw, 0]}>
-            <group rotation={[s.tilt, 0, 0]}>
-              <mesh position={[0, -s.len / 2, 0]}>
-                <coneGeometry args={[5, s.len, 8, 1, true]} />
-                {/* front faces only: halves the transparent overdraw of eighteen room-length beams */}
-                <meshBasicMaterial color={s.c} transparent opacity={0.07} depthWrite={false} />
-              </mesh>
+            <group key={i} rotation={[0, s.yaw, 0]}>
+              <group rotation={[s.tilt, 0, 0]}>
+                <mesh position={[0, -s.len / 2, 0]}>
+                  <coneGeometry args={[5, s.len, 8, 1, true]} />
+                  {/* front faces only: halves the transparent overdraw of eighteen room-length beams */}
+                  <meshBasicMaterial color={s.c} transparent opacity={0.07} depthWrite={false} />
+                </mesh>
+              </group>
             </group>
-          </group>
-        ))}
+          ))}
       </group>
-      {/* hue-cycling wash so the whole room parties */}
-      <pointLight ref={l1} position={[0, -10, 0]} intensity={70} decay={1} color="#ff4d6d" />
-      {!low && <pointLight ref={l2} position={[0, -16, 0]} intensity={45} decay={1} color="#4ec2e2" />}
     </group>
   );
 };
@@ -168,6 +189,8 @@ const Fan = () => {
     <group>
       <CeilingColliders />
       {!on && <DiscoBall />}
+      {/* hue-cycling wash so the whole room parties */}
+      <DiscoLights on={!on} />
       {/* fan body (hidden while the disco ball has its spot) */}
       <group position={[0, WALL_H, 0]} visible={on}>
         <mesh position={[0, -4, 0]}>

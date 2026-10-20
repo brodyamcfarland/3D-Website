@@ -183,8 +183,7 @@ const Pad = ({ p, color }: { p: [number, number, number]; color: string }) => {
   );
 };
 
-const inPad = (x: number, z: number, p: [number, number, number], half: number) =>
-  Math.abs(x - p[0]) <= half && Math.abs(z - p[2]) <= half;
+const inPad = (x: number, z: number, p: [number, number, number], half: number) => Math.abs(x - p[0]) <= half && Math.abs(z - p[2]) <= half;
 
 const ParkourCourse = () => {
   const armed = useRef(false); // true once you have left the start pad, so the finish cannot fire instantly
@@ -245,10 +244,20 @@ const ParkourCourse = () => {
       {/* the lava: emissive, and no collider — the room's own floor already stops you */}
       {/* Flush with the floor. It used to be drawn at LAVA_Y - 2, which floated it two units up and
           left the arcade's own floor visible underneath — so it read as a sheet hanging over the
-          ground rather than a pool in it. The 0.06 is just enough to beat z-fighting. */}
+          ground rather than a pool in it. 0.04 alone is NOT enough to beat z-fighting across a floor
+          this long (the far half shimmered from the start pad), so polygonOffset wins the depth tie. */}
       <mesh position={[cx, 0.04, cz]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[LAVA.x[1] - LAVA.x[0], LAVA.z[1] - LAVA.z[0]]} />
-        <meshStandardMaterial color="#ff3c14" emissive="#ff5a1e" emissiveIntensity={1.4} toneMapped={false} roughness={0.4} />
+        <meshStandardMaterial
+          color="#ff3c14"
+          emissive="#ff5a1e"
+          emissiveIntensity={1.4}
+          toneMapped={false}
+          roughness={0.4}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-8}
+        />
       </mesh>
       {/* glow off the pit, so the platforms sit in light rather than silhouette */}
       <pointLight position={[-230, 30, 190]} intensity={380} distance={230} decay={1} color="#ff6a2a" />
