@@ -41,6 +41,26 @@ export const projects: Project[] = [
     href: "https://www.breatheops.com/",
     texture: "/textures/projects/breatheops.jpg",
   },
+  {
+    id: "bitboard",
+    featured: true,
+    title: "Bitboard",
+    blurb:
+      "A free browser skate and snowboard game on procedurally generated maps, in low-res 3D pixel art — custom skate physics, stick-flick tricks, grinds on any edge, day/night and weather.",
+    stack: ["Three.js", "TypeScript", "Vite", "Cloudflare Workers", "Stripe", "Vitest"],
+    href: "https://bitboard.world/",
+    texture: "/textures/projects/bitboard.jpg",
+  },
+  {
+    id: "bigger",
+    featured: true,
+    title: "Bigger.sol",
+    blurb:
+      "PvP extraction game — the live demo runs bot matches in the browser; the full build adds an authoritative WebSocket server with region matchmaking and a Solana escrow program in Rust/Anchor. Devnet, demo credits only.",
+    stack: ["Next.js", "TypeScript", "WebSockets", "Solana", "Rust / Anchor", "Redis", "Docker"],
+    href: "https://bigger-sol.vercel.app/",
+    texture: "/textures/projects/bigger.jpg",
+  },
 ];
 
 export interface Skill {

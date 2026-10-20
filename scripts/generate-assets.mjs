@@ -90,7 +90,12 @@ if (existsSync(join(SRC, "linkedin.png"))) {
 const projDir = out("textures/projects");
 const W = 512,
   H = 768;
-const screenshots = { starscript: "starscript.png", breatheops: "breatheops.png" };
+const screenshots = {
+  starscript: "starscript.png",
+  breatheops: "breatheops.png",
+  bitboard: "bitboard.png",
+  bigger: "bigger.png",
+};
 for (const [name, file] of Object.entries(screenshots)) {
   const src = join(SRC, "project_screenshots", file);
   if (!existsSync(src)) continue;
@@ -277,10 +282,10 @@ console.log("monitor screens generated");
 {
   const W = 1024,
     H = 640;
-  const cards = ["starscript", "breatheops"];
-  const cw = 240,
-    ch = 360,
-    gap = 60,
+  const cards = ["starscript", "breatheops", "bitboard", "bigger"];
+  const cw = 200,
+    ch = 300,
+    gap = 36,
     x0 = (W - (cards.length * cw + (cards.length - 1) * gap)) / 2,
     y0 = 200;
   const bg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
