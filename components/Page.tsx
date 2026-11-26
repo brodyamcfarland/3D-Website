@@ -1,27 +1,48 @@
 import Head from "next/head";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { unlockAudio } from "../lib/audio";
+import { watchDevice } from "../lib/device";
+import { startNet } from "../lib/net";
 import { profile } from "../lib/portfolio";
-import { jumpRoom, roomFromUrl, ROOMS, useRoom } from "../lib/rooms";
-import Hud from "./Hud";
-import Scene from "./Scene";
+import { useQuality } from "../lib/quality";
+import Chat from "./ui/Chat";
+import Controls from "./ui/Controls";
+import Hud from "./ui/Hud";
+import Panel from "./ui/Panel";
+import World from "./world/World";
 
-/** Full-screen page = HUD overlay + the shared 3-D shell, which renders whichever room you are in. */
+/**
+ * Full-screen world with the DOM overlay stacked on top: HUD → controls card → chat → panels. No
+ * title card: you're on the board on the square as soon as it loads.
+ */
 const Page = () => {
-  const [loading, setLoading] = useState(false);
-  const { room } = useRoom();
-  // ?room= is applied after mount, never during render. The room store's server snapshot is always
-  // the bedroom and the HUD renders room-dependent markup, so reading the URL while rendering would
-  // be a real hydration mismatch. Same deferral as lib/quality.ts, which reports LOW on the server.
+  const { isTouch } = useQuality();
+
   useEffect(() => {
-    jumpRoom(roomFromUrl());
-  }, []);
+    // the room, straight away (your call sign and colour are in Settings)
+    startNet();
+    // the browser only lets sound start from a key or a tap
+    const unlock = () => unlockAudio();
+    window.addEventListener("keydown", unlock, { once: true });
+    window.addEventListener("pointerdown", unlock, { once: true });
+    const stopWatching = watchDevice(isTouch);
+    return () => {
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("pointerdown", unlock);
+      stopWatching();
+    };
+  }, [isTouch]);
+
   return (
-    <div className="relative h-dvh w-full select-none overflow-hidden overscroll-none bg-black text-white">
+    <div className="relative h-dvh w-full touch-none overflow-hidden overscroll-none bg-ink text-white select-none">
       <Head>
-        <title>{`${ROOMS[room].name} · ${profile.name}`}</title>
+        <title>{`${profile.name} · 3-D`}</title>
       </Head>
-      <Hud loading={loading} />
-      <Scene setLoading={setLoading} />
+      <World />
+      <Hud />
+      <Controls />
+      <Chat />
+      <Panel />
     </div>
   );
 };

@@ -6,33 +6,40 @@ export interface Quality {
   tier: Tier;
   isTouch: boolean;
   dpr: [number, number];
-  /** texture size suffix for the ball PBR set */
-  tex: "1k" | "2k";
-  sphereSegments: number;
-  reflections: boolean; // expensive floor reflection (desktop only)
-  mirrorRes: number; // mirrors always reflect; this is their render-target size
-  shadows: boolean;
+  /** ambient dust points that fill the space around the camera */
+  dust: number;
+  /** sampling step (px) when turning the portrait / title into particles — bigger = fewer points */
+  formStep: number;
+  /** fbm octaves in the sky shader */
+  skyOctaves: number;
+  /** bloom + grain + vignette composer */
+  post: boolean;
+  /** points in a ship's engine trail (wingtip contrails use 80% of it) */
+  trail: number;
 }
 
 const LOW: Quality = {
   tier: "low",
   isTouch: true,
-  dpr: [1, 1.5],
-  tex: "1k",
-  sphereSegments: 24,
-  reflections: false,
-  mirrorRes: 256,
-  shadows: false,
+  // phones are 2-3x: everything here is points and soft light, which reads fine at 1.25 and dropping
+  // to 0.75 when the frame rate sags (most of a phone's time goes on filling pixels)
+  dpr: [0.75, 1.25],
+  dust: 7000,
+  formStep: 3,
+  skyOctaves: 3,
+  post: false,
+  trail: 28,
 };
 const HIGH: Quality = {
   tier: "high",
   isTouch: false,
-  dpr: [1, 2],
-  tex: "2k",
-  sphereSegments: 48,
-  reflections: true,
-  mirrorRes: 1024,
-  shadows: false,
+  // 1.5 is plenty under bloom and grain, and it is ~44% fewer pixels than a retina-native 2
+  dpr: [1, 1.5],
+  dust: 22000,
+  formStep: 2,
+  skyOctaves: 5,
+  post: true,
+  trail: 56,
 };
 
 function detect(): Quality {

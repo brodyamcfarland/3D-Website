@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Vector3 } from "three";
 import { getClientId } from "./clientId";
-import { getProfile } from "./profile";
+import { getMe, skinFor } from "./me";
 import type { AvatarSkin } from "./profileShared";
 import {
   DEFAULT_ROOM,
@@ -14,7 +14,6 @@ import {
   CHAT_REFILL_MS,
   cleanChat,
   F_BALL,
-  F_CROUCH,
   F_MOVING,
   F_SPRINT,
   IDLE_MS,
@@ -26,7 +25,6 @@ import {
   type ServerMsg,
   type Vec3,
 } from "./netShared";
-import { bump } from "./stats";
 
 /**
  * Multiplayer client. Always on: it dials the room below on every visit. If that room is
@@ -197,40 +195,8 @@ export const netStatus = () => ({
   idleFor: lastActivity ? Math.round(performance.now() - lastActivity) : 0,
 });
 
-// ---------- ball ----------
-/** null = nobody has claimed it; otherwise the peer index that owns the simulation. */
-let ballOwner: number | null = null;
-/** newest ball pose from the owner (only meaningful when someone else owns it) */
-export const remoteBall = { p: new Vector3(), v: new Vector3(), held: false, at: 0, valid: false };
-
-/** True when this client is allowed to simulate the ball, detect baskets and score.
- *  Single-player (net off, or alone in the room) always owns it. */
-export const ownsBall = () => !netEnabled() || myIndex === null || ballOwner === null || ballOwner === myIndex;
-
-/** Fires when ownership flips away from us, so Player.tsx can drop the ball it was holding. */
-let onLostBall: (() => void) | null = null;
-export const setOnLostBall = (f: (() => void) | null) => {
-  onLostBall = f;
-};
-
-/** Ask for the ball. Optimistic: we assume it worked and the server corrects us if not. */
-export const claimBall = () => {
-  if (!transport || myIndex === null) return;
-  if (ballOwner === myIndex) return;
-  ballOwner = myIndex;
-  send({ t: "c" });
-};
-
-export const sendBall = (p: Vector3, v: Vector3, held: boolean) => {
-  if (!transport || !netEnabled() || ballOwner !== myIndex || myIndex === null) return;
-  if (peers.size === 0) return; // nobody to relay it to
-  if (!throttle(ballClock)) return;
-  send({ t: "b", p: packVec(p.x, p.y, p.z), v: packVec(v.x, v.y, v.z), h: held ? 1 : 0 });
-};
-
 // ---------- chat ----------
-/** Your own last line. The relay doesn't echo it back, but your avatar still needs one so the bubble
- *  shows up in the closet mirrors — which render from their own camera. Set even when alone. */
+/** Your own last line. The relay doesn't echo it back, so your own wisp reads its bubble from here. */
 export const myChat = { text: "", until: 0, at: 0 };
 
 // ---------- chat log ----------
@@ -349,8 +315,7 @@ export const sendChat = (raw: string): string | null => {
   myChat.until = now + CHAT_MS;
   // …and so does your own log line, whether or not anyone is on the other end. You said it, so it
   // belongs in your log — a line that vanishes as you press Enter reads as the chat being broken.
-  pushChatLine(getProfile()?.name || "you", text, true);
-  bump("chats");
+  pushChatLine(getMe().name, text, true);
 
   // Hung up on for idling: redial and hold the line for the welcome packet to flush.
   if (!transport) {
@@ -366,7 +331,7 @@ export const sendChat = (raw: string): string | null => {
   return text;
 };
 
-/** Tell the room about an outfit change; the join packet's skin is otherwise the only one peers see. */
+/** Tell the room about a colour change; the join packet's skin is otherwise the only one peers see. */
 export const sendSkin = (skin: AvatarSkin) => {
   if (!transport || !joined || peers.size === 0) return;
   send({ t: "s", s: skin });
@@ -388,8 +353,6 @@ const send = (m: ClientMsg) => transport?.send(m);
 const reset = () => {
   peers.clear();
   myIndex = null;
-  ballOwner = null;
-  remoteBall.valid = false;
   joined = false;
   emit();
 };
@@ -407,7 +370,6 @@ const onMessage = (m: ServerMsg) => {
   switch (m.t) {
     case "w": {
       myIndex = m.you;
-      ballOwner = m.owner;
       for (const p of m.peers) addPeer(p);
       last.flags = -1;
       joined = true;
@@ -450,21 +412,9 @@ const onMessage = (m: ServerMsg) => {
       peer.flags = m.f;
       return;
     }
-    case "b": {
-      remoteBall.p.set(m.p[0], m.p[1], m.p[2]);
-      remoteBall.v.set(m.v[0], m.v[1], m.v[2]);
-      remoteBall.held = !!m.h;
-      remoteBall.at = performance.now();
-      remoteBall.valid = true;
-      return;
-    }
-    case "bo": {
-      const lost = ballOwner === myIndex && m.i !== myIndex;
-      ballOwner = m.i;
-      if (m.i === null) remoteBall.valid = false;
-      if (lost) onLostBall?.();
-      return;
-    }
+    case "b":
+    case "bo":
+      return; // the old bedroom's basketball; nothing here plays with it
     case "m": {
       const peer = peers.get(m.i);
       if (!peer) return;
@@ -525,15 +475,14 @@ const connect = () => {
   if (transport || connecting || !netEnabled()) return;
   if (typeof document !== "undefined" && document.hidden) return;
   if (performance.now() < retryAt) return;
-  const profile = getProfile();
-  if (!profile) return; // no character yet — nothing to show other people
+  const me = getMe();
 
   connecting = true;
   transport = makeTransport({
     onOpen: () => {
       connecting = false;
       retries = 0;
-      send({ t: "j", id: getClientId(), n: profile.name, s: profile.skin });
+      send({ t: "j", id: getClientId(), n: me.name, s: skinFor(me) });
       keepaliveTimer = setInterval(() => {
         if (joined) send({ t: "k" });
       }, KEEPALIVE_MS);
@@ -549,7 +498,7 @@ const connect = () => {
   });
 };
 
-/** Called once the character screen is dismissed. Safe to call repeatedly. */
+/** Called once the intro is dismissed. Safe to call repeatedly. */
 export const startNet = () => {
   if (!netEnabled()) return;
   lastActivity = performance.now();
@@ -561,15 +510,14 @@ export const startNet = () => {
  *
  * A hard hangup and redial, not a hot swap, and it has to be: the peer index `i` is only unique
  * within one Durable Object's lifetime, so a stale peer map would render strangers from the other
- * room, and ball ownership is that object's state. teardown() already clears everything that is
- * per-room (peers, myIndex, ballOwner, remoteBall.valid, joined).
+ * room. teardown() already clears everything that is per-room (peers, myIndex, joined).
  */
 export const setNetRoom = (id: RoomId) => {
   if (id === netRoom) return;
   netRoom = id;
   const wasUp = !!transport || connecting;
   teardown();
-  // The outbound dedupe is per-room too. flagsFor() only ever returns 0..15, so -1 guarantees the
+  // The outbound dedupe is per-room too. flagsFor() never returns a negative, so -1 guarantees the
   // first packet in the new room goes out even if you happen to have spawned near where you left.
   last.flags = -1;
   retryAt = 0;
@@ -598,7 +546,6 @@ if (typeof document !== "undefined") {
 // ---------- outbound state ----------
 const last = { x: 0, y: 0, z: 0, yaw: 0, flags: -1, t: 0 };
 const stateClock = { t: 0 };
-const ballClock = { t: 0 };
 const MIN_INTERVAL = 1000 / SEND_HZ;
 
 const throttle = (clock: { t: number }) => {
@@ -608,15 +555,17 @@ const throttle = (clock: { t: number }) => {
   return true;
 };
 
-/** Position/yaw movement below these is not worth a packet. The room is ~6 cm per unit. */
-const POS_EPS = 0.6;
+/** Position/yaw movement below these is not worth a packet. A wisp is about one unit across. */
+const POS_EPS = 0.35;
 const YAW_EPS = 0.02;
 
-export const flagsFor = (moving: boolean, crouch: boolean, hasBall: boolean, sprint: boolean) =>
-  (moving ? F_MOVING : 0) | (crouch ? F_CROUCH : 0) | (hasBall ? F_BALL : 0) | (sprint ? F_SPRINT : 0);
+/** Riding a park. Reuses the old room's ball bit: the relay passes flags through untouched. */
+export const F_SKATE = F_BALL;
+
+export const flagsFor = (moving: boolean, boost: boolean, skate = false) => (moving ? F_MOVING : 0) | (boost ? F_SPRINT : 0) | (skate ? F_SKATE : 0);
 
 /**
- * Called every frame by Player.tsx. Sends only when something actually changed and at most
+ * Called every frame by the pilot. Sends only when something actually changed and at most
  * SEND_HZ times a second — a player reading the room sends nothing, which is most of a visit.
  */
 export const sendState = (pos: Vector3, yaw: number, flags: number) => {
@@ -651,4 +600,4 @@ export const sendState = (pos: Vector3, yaw: number, flags: number) => {
   send({ t: "u", p: packVec(pos.x, pos.y, pos.z) as Vec3, y: Math.round(yaw * 1000) / 1000, f: flags });
 };
 
-export { F_BALL, F_CROUCH, F_MOVING, F_SPRINT };
+export { F_MOVING, F_SPRINT };

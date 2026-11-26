@@ -1,0 +1,197 @@
+/* Bitboard's phone controls (bitboard/touch.ts), styled as in the game (Skate/src/style.css), in this site's colours. */
+.touch {
+  --ink: #e5e7eb;
+  --black: #070708;
+  --accent: #5b9cff;
+}
+
+.icon {
+  flex: none;
+}
+
+.touch {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+}
+
+.touch[hidden] {
+  display: none;
+}
+
+.touch-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 112px;
+  height: 112px;
+  border: 3px solid rgba(168, 230, 207, 0.5);
+  background: rgba(11, 11, 13, 0.25);
+  pointer-events: none;
+}
+
+.touch-nub {
+  position: absolute;
+  left: 36px;
+  top: 36px;
+  width: 34px;
+  height: 34px;
+  background: rgba(168, 230, 207, 0.7);
+  border: 3px solid var(--black);
+}
+
+/* Small, faint buttons out at the edges, so the screen stays the game. */
+.touch-button {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: var(--ink);
+  background: rgba(11, 11, 13, 0.45);
+  border: 2px solid rgba(244, 241, 234, 0.3);
+  opacity: 0.55;
+}
+
+.touch-tl,
+.touch-tr {
+  top: max(10px, env(safe-area-inset-top));
+  width: 36px;
+  height: 36px;
+}
+
+.touch-tl {
+  left: max(10px, env(safe-area-inset-left));
+}
+
+.touch-tr {
+  right: max(10px, env(safe-area-inset-right));
+}
+
+/* FLY (LAND while flying) under full screen, wide enough for its word. */
+.touch-fly {
+  top: calc(max(10px, env(safe-area-inset-top)) + 46px);
+  right: max(10px, env(safe-area-inset-right));
+  width: 44px;
+  height: 30px;
+  border-color: rgba(160, 196, 255, 0.55);
+}
+
+.touch.flying .touch-fly {
+  opacity: 0.85;
+}
+
+/* Flying, the riding buttons go: there's no board to spin, push, stop or grab. */
+.touch.flying .touch-spinl,
+.touch.flying .touch-spinr,
+.touch.flying .touch-stop,
+.touch.flying .touch-grab,
+.touch.flying .touch-push,
+.touch.flying .touch-marker,
+.touch.flying .touch-reset {
+  display: none;
+}
+
+/* The session marker under FLY (the mission list has the left side): SET (a flag) and BACK TO
+   IT (rewind). */
+.touch-marker,
+.touch-reset {
+  right: calc(max(10px, env(safe-area-inset-right)) + 4px);
+  width: 36px;
+  height: 36px;
+  border-color: rgba(253, 246, 178, 0.45);
+}
+
+.touch-marker {
+  top: calc(max(10px, env(safe-area-inset-top)) + 86px);
+}
+
+.touch-reset {
+  top: calc(max(10px, env(safe-area-inset-top)) + 132px);
+}
+
+.touch-marker .icon,
+.touch-reset .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* Round buttons low down: spin left in the bottom left corner with PUSH above it, spin right in
+   the bottom right, STOP (a foot) just above spin right, and GRAB beside it. */
+.touch-spinl,
+.touch-spinr,
+.touch-stop,
+.touch-grab,
+.touch-push {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+}
+
+.touch-spinl,
+.touch-spinr,
+.touch-grab {
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.touch-spinl {
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.touch-spinr,
+.touch-stop {
+  right: max(12px, env(safe-area-inset-right));
+}
+
+.touch-stop,
+.touch-push {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px);
+}
+
+.touch-push {
+  left: max(12px, env(safe-area-inset-left));
+  border-color: rgba(168, 230, 207, 0.55);
+}
+
+.touch-grab {
+  right: calc(max(12px, env(safe-area-inset-right)) + 62px);
+}
+
+.touch-button .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.touch-button[data-touch^='spin'] {
+  border-color: rgba(160, 196, 255, 0.55);
+}
+
+/* The JETPACK's boost (held in the air), over GRAB: only while it's worn, and not flying. */
+.touch-jet {
+  display: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  right: calc(max(12px, env(safe-area-inset-right)) + 62px);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 62px);
+  border-color: rgba(255, 159, 67, 0.6);
+}
+
+.touch.jet:not(.flying) .touch-jet {
+  display: flex;
+}
+
+/* There's no pushing on a snowboard. */
+.touch.snow [data-touch='push'] {
+  display: none;
+}
+
+.touch-button.held {
+  background: var(--accent);
+  color: var(--black);
+  opacity: 1;
+}
+

@@ -1,0 +1,252 @@
+/* Bitboard's replay bar (copied from ~/Projects/Skate/src/replay.css), with the colours it uses scoped to it. */
+.replay {
+  --ink: #f4f1ea;
+  --shadow: #000;
+  --black: #0b0b0d;
+  --panel: rgba(11, 11, 13, 0.92);
+  --mint: #a8e6cf;
+  --peach: #ffd3b6;
+  --pink: #ffb3c6;
+  --lilac: #cdb4db;
+  --sky: #a0c4ff;
+  --butter: #fdf6b2;
+}
+/* the site's overlay steps aside while it plays */
+body.replaying [data-hud] {
+  display: none;
+}
+
+/*
+ * Instant replay (see Replay): one panel along the bottom, in the HUD's chunky pixel style. The bar
+ * across the top (the whole replay dim, the clip bright between its two ends, the playhead), then
+ * a row of three groups (playback, trim, save), what saving makes, and the controls for what's in
+ * use underneath.
+ */
+
+.replay {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px max(16px, env(safe-area-inset-bottom));
+  pointer-events: none;
+  z-index: 18;
+}
+
+.replay.visible {
+  display: flex;
+}
+
+/* Riding's own HUD steps aside while the replay's up. */
+body.replaying #hud {
+  display: none;
+}
+
+.replay-tag {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  left: 16px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--black);
+  background: var(--pink);
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 #000;
+  animation: replay-blink 1.2s steps(2, jump-none) infinite;
+}
+
+@keyframes replay-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.replay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(900px, 100%);
+  padding: 10px 12px;
+  box-sizing: border-box;
+  background: var(--panel);
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--lilac);
+  pointer-events: auto;
+}
+
+/* The bar, with the time at the playhead on the left and the replay's length on the right. */
+.replay-timeline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.replay-now,
+.replay-total {
+  flex: none;
+  min-width: 6ch;
+  font-size: 10px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-total {
+  text-align: right;
+  opacity: 0.6;
+}
+
+.replay-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 18px;
+  background: var(--black);
+  border: 3px solid rgba(244, 241, 234, 0.35);
+  cursor: pointer;
+  touch-action: none;
+}
+
+/* The clip: what SAVE CLIP saves. */
+.replay-keep {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--mint) 45%, transparent);
+}
+
+/* Its two ends, to grab and drag. */
+.replay-mark {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 8px;
+  margin-left: -4px;
+  background: var(--butter);
+  border: 2px solid #000;
+  cursor: ew-resize;
+}
+
+.replay-head {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.replay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.replay-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-label {
+  font-size: 9px;
+  color: var(--ink);
+  opacity: 0.6;
+  margin-right: 2px;
+}
+
+.replay-button {
+  flex: none;
+  min-width: 38px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--ink);
+  background: var(--black);
+  border: 3px solid rgba(244, 241, 234, 0.35);
+  box-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+}
+
+.replay-button:hover,
+.replay-button:focus-visible {
+  border-color: var(--sky);
+}
+
+.replay-button:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+/* SAVE CLIP stands out: it's what the trim is for. */
+.replay-clip {
+  color: var(--butter);
+  border-color: var(--butter);
+  box-shadow: 2px 2px 0 var(--peach);
+}
+
+.replay-play {
+  min-width: 48px;
+}
+
+.replay-speed {
+  min-width: 46px;
+}
+
+/* What saving makes, under the buttons. */
+.replay-export {
+  margin: 0;
+  font-size: 9px;
+  line-height: 1.6;
+  color: var(--sky);
+  text-align: center;
+}
+
+/* The controls for what's in use (keys, a controller, a touch screen), each its own chip. */
+.replay-hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  margin: 0;
+  max-width: 900px;
+  font-size: 9px;
+  color: var(--ink);
+  text-shadow: 2px 2px 0 var(--shadow);
+}
+
+.replay-hint-item {
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .replay-row {
+    justify-content: center;
+  }
+
+  .replay-hint {
+    display: none;
+  }
+}
+
+/* Recording a clip (SAVE CLIP: see capture.ts): the tag says REC, red; the bar's other buttons rest. */
+.replay.clipping .replay-tag {
+  background: #ff4d4d;
+  color: #000;
+}
+
+.replay.clipping .replay-button:not(.replay-clip):not([data-do='exit']) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.replay.clipping .replay-clip {
+  color: #000;
+  background: #ff4d4d;
+  border-color: #ff4d4d;
+}

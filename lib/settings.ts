@@ -14,6 +14,8 @@ export interface Settings {
   fov: number;
   /** mouse-look multiplier applied on top of the base LOOK constant */
   sensitivity: number;
+  /** mouse up pitches the nose down, like a flight stick */
+  invertY: boolean;
 }
 
 export const FOV_MIN = 60;
@@ -22,7 +24,7 @@ export const SENS_MIN = 0.3;
 export const SENS_MAX = 2.5;
 
 /** Matches the previous hardcoded desktop values, so an untouched install plays identically. */
-export const DEFAULT_SETTINGS: Settings = { fov: 75, sensitivity: 1 };
+export const DEFAULT_SETTINGS: Settings = { fov: 75, sensitivity: 1, invertY: false };
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
@@ -31,8 +33,8 @@ const sanitize = (raw: unknown): Settings => {
   const o = raw as Partial<Settings>;
   return {
     fov: typeof o.fov === "number" && Number.isFinite(o.fov) ? clamp(o.fov, FOV_MIN, FOV_MAX) : DEFAULT_SETTINGS.fov,
-    sensitivity:
-      typeof o.sensitivity === "number" && Number.isFinite(o.sensitivity) ? clamp(o.sensitivity, SENS_MIN, SENS_MAX) : DEFAULT_SETTINGS.sensitivity,
+    sensitivity: typeof o.sensitivity === "number" && Number.isFinite(o.sensitivity) ? clamp(o.sensitivity, SENS_MIN, SENS_MAX) : DEFAULT_SETTINGS.sensitivity,
+    invertY: typeof o.invertY === "boolean" ? o.invertY : DEFAULT_SETTINGS.invertY,
   };
 };
 
@@ -54,7 +56,7 @@ export const getSettings = () => settings;
 
 export const setSettings = (patch: Partial<Settings>) => {
   const next = sanitize({ ...settings, ...patch });
-  if (next.fov === settings.fov && next.sensitivity === settings.sensitivity) return;
+  if (next.fov === settings.fov && next.sensitivity === settings.sensitivity && next.invertY === settings.invertY) return;
   settings = next;
   try {
     localStorage.setItem(SKEY, JSON.stringify(settings));
